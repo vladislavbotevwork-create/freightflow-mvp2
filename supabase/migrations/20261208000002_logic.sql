@@ -217,7 +217,7 @@ begin
    where id = p_org returning next_invoice_number - 1 into v;
   return v;
 end $$;
-revoke execute on function public._next_invoice_number(uuid) from public, anon;
+revoke execute on function public._next_invoice_number(uuid) from public, anon, authenticated;
 
 -- Mark load paid automatically when its active invoice is fully paid.
 create or replace function public.sync_paid_status()
