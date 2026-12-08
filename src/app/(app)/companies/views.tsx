@@ -6,7 +6,7 @@ import { financialsFor, lane, LOAD_SELECT, type LoadRow } from "@/lib/queries";
 import { formatBp, formatCents, marginBp } from "@/lib/money";
 import { DOC_LABEL, DOC_TYPES, STATUS_LABEL, STATUS_TONE, formatDate, formatDateTime } from "@/lib/labels";
 import { snapshotWarnings } from "@/lib/fmcsa/parse";
-import { Badge, Button, Card, Empty, ErrorNote, Input, LinkButton, PageHeader, Stat, Table } from "@/components/ui";
+import { Badge, Button, Card, Empty, ErrorNote, Input, LinkButton, PageHeader, Stat, Table, DownloadLink } from "@/components/ui";
 import { deleteCompany, deleteContact, saveCustomerDocRequirements } from "./actions";
 import { CompanyForm, ContactForm, FmcsaButton, type CompanyData } from "./forms";
 
@@ -25,7 +25,11 @@ export async function CompanyList({ kind, q }: { kind: Kind; q?: string }) {
   return (
     <>
       <PageHeader title={TITLE[kind]} subtitle={kind === "customer" ? "Shippers you haul for." : "Carriers you tender loads to."}
-        actions={<LinkButton href={`${PATH[kind]}/new`}>New {kind}</LinkButton>} />
+        actions={<div className="flex gap-2">
+          <DownloadLink href={`/export/${kind}s`}>Export CSV</DownloadLink>
+          <LinkButton variant="secondary" href={`${PATH[kind]}/import`}>Import CSV</LinkButton>
+          <LinkButton href={`${PATH[kind]}/new`}>New {kind}</LinkButton>
+        </div>} />
       <Card>
         <form className="mb-3 flex max-w-md gap-2">
           <Input name="q" defaultValue={q} placeholder={kind === "carrier" ? "Search name or MC number" : "Search name"} aria-label="Search" />

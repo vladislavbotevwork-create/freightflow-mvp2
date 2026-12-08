@@ -18,6 +18,11 @@ export function LinkButton({ variant = "primary", className, ...p }: ComponentPr
   return <Link {...p} className={cx("inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium", v, className)} />;
 }
 
+/** Plain <a> for file downloads (route handlers), so Next's client router stays out of it. */
+export function DownloadLink({ href, children }: { href: string; children: ReactNode }) {
+  return <a href={href} download className="inline-flex items-center justify-center gap-2 rounded-md bg-white px-3.5 py-2 text-sm font-medium text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50">{children}</a>;
+}
+
 export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
   return (
     <label className={cx("block text-sm", className)}>

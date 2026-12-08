@@ -4,7 +4,7 @@ import { can, requireOrg } from "@/lib/org";
 import { LOAD_SELECT, financialsFor, lane, missingDocsFor, riskOf, firstPickup, lastDelivery, type LoadRow } from "@/lib/queries";
 import { LOAD_STATUSES, STATUS_LABEL, STATUS_TONE, DOC_LABEL, formatDate, type DocType } from "@/lib/labels";
 import { formatBp, formatCents, marginBp } from "@/lib/money";
-import { Badge, Empty, Input, LinkButton, PageHeader, Select, Table, Button } from "@/components/ui";
+import { Badge, Empty, Input, LinkButton, PageHeader, Select, Table, Button, DownloadLink } from "@/components/ui";
 
 export const metadata = { title: "Loads" };
 
@@ -39,7 +39,10 @@ export default async function LoadsPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Loads" subtitle="Every shipment, its margin and its paperwork."
-        actions={can.editLoads(org.role) && <LinkButton href="/loads/new">New load</LinkButton>} />
+        actions={<div className="flex gap-2">
+          <DownloadLink href="/export/loads">Export CSV</DownloadLink>
+          {can.editLoads(org.role) && <LinkButton href="/loads/new">New load</LinkButton>}
+        </div>} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1">
           {Object.entries(VIEWS).map(([k, v]) => (

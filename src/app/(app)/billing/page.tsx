@@ -4,7 +4,7 @@ import { can, requireOrg } from "@/lib/org";
 import { financialsFor, lane, LOAD_SELECT, missingDocsFor, type LoadRow } from "@/lib/queries";
 import { AGING_BUCKETS, agingBucket, agingReport, formatCents } from "@/lib/money";
 import { DOC_LABEL, formatDate, type DocType } from "@/lib/labels";
-import { Badge, Button, Card, Empty, Input, PageHeader, Stat, Table } from "@/components/ui";
+import { Badge, Button, Card, Empty, Input, PageHeader, Stat, Table, DownloadLink } from "@/components/ui";
 import { approveCarrierBill, issueInvoices, payCarrierBill } from "./actions";
 
 export const metadata = { title: "Billing" };
@@ -40,7 +40,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader title="Billing" subtitle="From delivered to paid: what to invoice, what's owed to you, and what you owe carriers." />
+      <PageHeader title="Billing" subtitle="From delivered to paid: what to invoice, what's owed to you, and what you owe carriers."
+        actions={<DownloadLink href="/export/invoices">Export invoices CSV</DownloadLink>} />
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Ready to invoice" value={formatCents(readyTotal)} sub={`${ready.length} loads`} tone={ready.length ? "amber" : undefined} />
         <Stat label="Delivered, waiting on paperwork" value={formatCents(blockedTotal)} sub={`${blocked.length} loads`} tone={blocked.length ? "red" : undefined} />
