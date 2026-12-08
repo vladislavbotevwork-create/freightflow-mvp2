@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { signIn, signUp } from "./actions";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
@@ -16,6 +17,9 @@ export function AuthForm({ next }: { next?: string }) {
       <Field label="Password" hint={mode === "up" ? "At least 8 characters." : undefined}>
         <Input name="password" type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} required minLength={8} />
       </Field>
+      {mode === "in" && (
+        <p className="-mt-2 text-right text-sm"><Link href="/login/reset" className="text-brand-600 hover:underline">Forgot password?</Link></p>
+      )}
       <ErrorNote message={state?.error} />
       {state?.message && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{state.message}</p>}
       <Button className="w-full" disabled={inPending || upPending}>{mode === "in" ? "Sign in" : "Start 14-day free trial"}</Button>

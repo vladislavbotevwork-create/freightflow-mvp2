@@ -3,8 +3,8 @@ import { AuthForm } from "./form";
 
 export const metadata = { title: "Sign in" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const { next } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
+  const { next, error } = await searchParams;
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
       <section className="hidden flex-col justify-between bg-brand-900 p-12 text-white lg:flex">
@@ -26,6 +26,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div className="w-full max-w-sm">
           <div className="mb-8 lg:hidden text-lg font-semibold text-brand-900">{BRAND.name}</div>
           <h2 className="mb-6 text-2xl font-semibold">Welcome</h2>
+          {error === "link" && (
+            <p className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              That link is invalid or has expired. Sign in, or request a new link.
+            </p>
+          )}
           <AuthForm next={next} />
         </div>
       </section>
