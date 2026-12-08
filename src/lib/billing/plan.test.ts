@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { hasAccess, planForPrice, seatLimit } from "./plan";
+
+describe("billing plan logic", () => {
+  it("seat limits match the SQL plan_seat_limit()", () => {
+    expect([seatLimit("starter"), seatLimit("team"), seatLimit("business"), seatLimit("trial")]).toEqual([2, 6, 15, 6]);
+  });
+  it("maps Stripe price IDs to plans and ignores unknown prices", () => {
+    const prices = { starter: "price_s", team: "price_t", business: "price_b" };
+    expect(planForPrice("price_t", prices)).toBe("team");
+    expect(planForPrice("price_x", prices)).toBeNull();
+    expect(planForPrice(undefined, prices)).toBeNull();
+    expect(planForPrice("price_t", {})).toBeNull();
+  });
+  it("access: active and past_due yes, expired trial and canceled no", () => {
+    const now = Date.parse("2026-12-08T00:00:00Z");
+    expect(hasAccess("active", "2000-01-01T00:00:00Z", now)).toBe(true);
+    expect(hasAccess("past_due", "2000-01-01T00:00:00Z", now)).toBe(true);
+    expect(hasAccess("trialing", "2026-12-20T00:00:00Z", now)).toBe(true);
+    expect(hasAccess("trialing", "2026-12-01T00:00:00Z", now)).toBe(false);
+    expect(hasAccess("canceled", "2026-12-20T00:00:00Z", now)).toBe(false);
+  });
+});

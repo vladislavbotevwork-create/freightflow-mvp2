@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FreightFlow (работно име) — MVP
 
-## Getting Started
+SaaS за малки US freight брокери (2–10 души): от доставен товар до платена фактура.
+Интерфейсът е на английски (US пазар); тази документация е на български.
 
-First, run the development server:
+## Какво има
+- **Товари:** създаване, спирки, статуси, документи (PDF/снимки до 25 MB), такси от страна на клиента и превозвача, маржът се смята на всяко ниво.
+- **Фактуриране:** „готово за фактура“ (доставен + всички задължителни документи), масово издаване, плащания, анулиране, разпечатване, AR aging (0/1–30/31–60/61–90/90+).
+- **Сметки от превозвачи:** въвеждане, одобрение, плащане, quick pay.
+- **Клиенти и превозвачи:** контакти, история на товарите, задължителни документи по клиент, FMCSA проверка на превозвач.
+- **Табло и отчети:** закъснели товари, доставено-нефактурирано, вземания, марж по клиент, по направление и по превозвач.
+- **Настройки:** фирма, екип с роли (owner/admin/dispatcher/billing/viewer), покани с лимит на местата по план, абонамент през Stripe.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Сигурност и данни
+- Всяка таблица има `org_id` и RLS. Съставни външни ключове пречат на ред да сочи към чужда фирма.
+- Сумите са в цели центове, маржът в базисни точки. SQL изгледът и TypeScript функцията дават еднакъв резултат (има тест).
+- Фактурите се издават само от RPC `issue_invoice()`. Сумите във фактура не могат да се редактират след издаване.
+- Одит лог за всяка промяна (само добавяне).
+- Планът и статусът на абонамента се записват само от Stripe webhook-а (със service role ключ), не от потребителя.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Локално стартиране
+1. `npm install`
+2. Supabase проект: приложи миграциите от `supabase/migrations` (`npx supabase db push` или SQL editor).
+3. Копирай `.env.example` в `.env.local` и попълни ключовете.
+4. `npm run dev` и отвори http://localhost:3000
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Тестове
+- `npx vitest run`: 47 теста (пари, FMCSA, планове, RLS/изолация между фирми, фактуриране).
+- RLS тестовете искат локален Postgres 16 на `postgres://postgres:postgres@localhost:5432` и ползват `supabase/tests/supabase_shim.sql` вместо пълния Supabase.
+- `npx tsc --noEmit`, `npx eslint src` и `npm run build` минават.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Какво още НЕ е направено (съзнателно)
+- Няма изпращане на имейли (покани, фактури по имейл). Поканеният трябва да се регистрира със същия имейл.
+- Няма GPS проследяване, интеграции с товарни борси, QuickBooks или factoring.
+- Достъпът след изтичане на пробния период се показва като предупреждение, а не се спира на ниво база.
+- UI-то е тествано само с build и smoke тест, не с реални потребители.
