@@ -19,7 +19,10 @@ export async function middleware(request: NextRequest) {
       },
     },
   );
-  const { data: { user } } = await supabase.auth.getUser();
+  // getClaims verifies the JWT locally when the project uses signing keys (no round trip to Supabase Auth);
+  // it still refreshes an expired session. Real access control is RLS + requireOrg.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims?.sub ? { id: data.claims.sub } : null;
   const path = request.nextUrl.pathname;
   if (!user && !PUBLIC.some((p) => path.startsWith(p)) && path !== "/") {
     const url = request.nextUrl.clone();

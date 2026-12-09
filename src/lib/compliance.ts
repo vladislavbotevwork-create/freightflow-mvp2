@@ -1,54 +1,54 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { complianceStatus, type PolicyLite, type TruckLite } from "@/lib/compliance-status";
-import type { ExpiryState } from "@/lib/labels";
+import { EXPIRY_WARN_DAYS, expiryState, formatDate, type ExpiryState } from "@/lib/labels";
 
 export type ComplianceSummary = { state: ExpiryState; issues: string[]; trucks: number; duplicateTrucks: number };
+type Row = { company_id: string; policy_expires_on: string | null; coverages: number; truck_expires_on: string | null; active_trucks: number; duplicate_trucks: number };
+
+const RANK: Record<ExpiryState, number> = { ok: 0, none: 1, soon: 2, expired: 3 };
+
+/** Same rules as complianceStatus(), from the carrier_compliance view's earliest dates. */
+export function summarize(r: Row, now = Date.now()): ComplianceSummary {
+  let state: ExpiryState = r.coverages > 0 ? "ok" : "none";
+  const issues: string[] = r.coverages > 0 ? [] : ["No insurance on file"];
+  const p = expiryState(r.policy_expires_on, now);
+  if (r.coverages > 0 && (p.state === "expired" || p.state === "soon")) {
+    state = p.state;
+    issues.push(`Insurance ${p.state === "expired" ? "expired" : "expires"} ${formatDate(r.policy_expires_on)}`);
+  }
+  const t = expiryState(r.truck_expires_on, now);
+  if (t.state === "expired" || t.state === "soon") {
+    if (RANK[t.state] > RANK[state]) state = t.state;
+    issues.push(`A truck's insurance ${t.state === "expired" ? "expired" : "expires"} ${formatDate(r.truck_expires_on)}`);
+  }
+  return { state, issues, trucks: r.active_trucks, duplicateTrucks: r.duplicate_trucks };
+}
+
+const COLS = "company_id, policy_expires_on, coverages, truck_expires_on, active_trucks, duplicate_trucks";
 
 /** Compliance roll-up for many carriers at once (lists, load pages). */
 export async function complianceFor(carrierIds: string[]): Promise<Map<string, ComplianceSummary>> {
   const out = new Map<string, ComplianceSummary>();
   if (!carrierIds.length) return out;
   const supabase = await createClient();
-  const pol: (PolicyLite & { company_id: string })[] = [];
-  const trk: (TruckLite & { id: string; carrier_id: string })[] = [];
-  for (let i = 0; i < carrierIds.length; i += 200) {
-    const chunk = carrierIds.slice(i, i + 200);
-    const [{ data: p }, { data: t }] = await Promise.all([
-      supabase.from("carrier_insurance").select("company_id, coverage, expires_on").in("company_id", chunk),
-      supabase.from("trucks").select("id, carrier_id, unit_number, plate, vin, insurance_expires_on, active").in("carrier_id", chunk),
-    ]);
-    pol.push(...(p ?? [])); trk.push(...(t ?? []));
-  }
-  const truckIds = trk.map((t) => t.id);
-  const dupes = new Set<string>();
-  for (let i = 0; i < truckIds.length; i += 200) {
-    const { data } = await supabase.from("truck_duplicates").select("truck_id").in("truck_id", truckIds.slice(i, i + 200));
-    for (const d of data ?? []) dupes.add(d.truck_id);
-  }
-  for (const id of carrierIds) {
-    const ts = trk.filter((t) => t.carrier_id === id);
-    const s = complianceStatus(pol.filter((p) => p.company_id === id), ts);
-    out.set(id, { ...s, trucks: ts.filter((t) => t.active).length, duplicateTrucks: ts.filter((t) => dupes.has(t.id)).length });
+  for (let i = 0; i < carrierIds.length; i += 150) {
+    const { data } = await supabase.from("carrier_compliance").select(COLS).in("company_id", carrierIds.slice(i, i + 150));
+    for (const r of (data ?? []) as Row[]) out.set(r.company_id, summarize(r));
   }
   return out;
 }
 
-/** Count of carriers with expired / soon-to-expire insurance in the org (home page banner). */
-export async function insuranceAlerts(): Promise<{ expired: number; soon: number; ids: string[] }> {
+/** Carriers with expired / soon-to-expire insurance (home page banner). One small query. */
+export async function insuranceAlerts(): Promise<{ expired: number; soon: number }> {
   const supabase = await createClient();
-  const { data } = await supabase.from("companies").select("id").in("type", ["carrier", "both"]).limit(2000);
-  const ids = (data ?? []).map((c) => c.id);
-  const [pols, trucks] = await Promise.all([
-    supabase.from("carrier_insurance").select("company_id").limit(1),
-    supabase.from("trucks").select("id").limit(1),
-  ]);
-  if (!pols.data?.length && !trucks.data?.length) return { expired: 0, soon: 0, ids: [] };
-  const m = await complianceFor(ids);
-  let expired = 0, soon = 0; const flagged: string[] = [];
-  for (const [id, s] of m) {
-    if (s.state === "expired") { expired++; flagged.push(id); }
-    if (s.state === "soon") { soon++; flagged.push(id); }
+  const cutoff = new Date(Date.now() + EXPIRY_WARN_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const { data } = await supabase.from("carrier_compliance").select(COLS)
+    .or(`policy_expires_on.lte.${cutoff},truck_expires_on.lte.${cutoff}`).limit(2000);
+  let expired = 0, soon = 0;
+  for (const r of (data ?? []) as Row[]) {
+    const s = summarize(r).state;
+    if (s === "expired") expired++;
+    if (s === "soon") soon++;
   }
-  return { expired, soon, ids: flagged };
+  return { expired, soon };
 }

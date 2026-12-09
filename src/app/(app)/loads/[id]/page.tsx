@@ -21,7 +21,7 @@ export default async function LoadPage({ params }: { params: Promise<{ id: strin
   if (!data) notFound();
   const load = data as unknown as LoadRow;
 
-  const [charges, docs, docStatus, invoice, bill, events, customers, carriers, snapshot] = await Promise.all([
+  const [charges, docs, docStatus, invoice, bill, events, customers, carriers, snapshot, team, comp, trucksRes] = await Promise.all([
     supabase.from("load_charges").select("id, side, kind, amount_cents, description").eq("load_id", id).order("created_at"),
     supabase.from("documents").select("id, type, status, file_name, storage_path, uploaded_at, size_bytes").eq("load_id", id).order("uploaded_at", { ascending: false }),
     supabase.from("load_doc_status").select("missing_docs").eq("load_id", id).maybeSingle(),
@@ -33,8 +33,6 @@ export default async function LoadPage({ params }: { params: Promise<{ id: strin
     load.carrier_id
       ? supabase.from("carrier_snapshots").select("*").eq("company_id", load.carrier_id).order("fetched_at", { ascending: false }).limit(1).maybeSingle()
       : Promise.resolve({ data: null }),
-  ]);
-  const [team, comp, trucksRes] = await Promise.all([
     teamOptions(org.orgId),
     complianceFor(load.carrier_id ? [load.carrier_id] : []),
     load.carrier_id
@@ -53,8 +51,8 @@ export default async function LoadPage({ params }: { params: Promise<{ id: strin
   const missing = (docStatus.data?.missing_docs ?? []) as DocType[];
   const risk = riskOf(load);
   const actorIds = [...new Set((events.data ?? []).map((e) => e.actor_id).filter(Boolean))] as string[];
-  const { data: actors } = actorIds.length ? await supabase.from("profiles").select("user_id, full_name").in("user_id", actorIds) : { data: [] };
-  const who = (uid: string | null) => actors?.find((a) => a.user_id === uid)?.full_name ?? "System";
+  const actors = team.filter((p) => actorIds.includes(p.id)).map((p) => ({ user_id: p.id, full_name: p.name }));
+  const who = (uid: string | null) => actors.find((a) => a.user_id === uid)?.full_name ?? (uid ? "A former team member" : "System");
 
   // signed URLs for documents (10 minutes)
   const signed = new Map<string, string>();

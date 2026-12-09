@@ -110,7 +110,11 @@ export async function CompanyDetail({ kind, id, error }: { kind: Kind; id: strin
     kind === "carrier" ? supabase.from("carrier_bills").select("amount_cents").eq("carrier_id", id).is("paid_on", null) : Promise.resolve({ data: [] }),
   ]);
   const loads = (loadData ?? []) as unknown as LoadRow[];
-  const fin = await financialsFor(loads.map((l) => l.id));
+  const [fin, team, comp] = await Promise.all([
+    financialsFor(loads.map((l) => l.id)),
+    teamOptions(org.orgId),
+    kind === "carrier" ? carrierCompliance(id) : Promise.resolve(null),
+  ]);
   let rev = 0, net = 0;
   for (const l of loads) if (l.status !== "cancelled") { rev += fin.get(l.id)?.revenue_cents ?? 0; net += fin.get(l.id)?.net_profit_cents ?? 0; }
   const ar = (openInv ?? []) as { id: string; number: string; due_on: string; balance_cents: number; days_past_due: number }[];
@@ -118,8 +122,7 @@ export async function CompanyDetail({ kind, id, error }: { kind: Kind; id: strin
   const arPastDue = ar.filter((i) => Number(i.days_past_due) > 0).reduce((s, i) => s + Number(i.balance_cents), 0);
   const owed = ((bills ?? []) as { amount_cents: number }[]).reduce((s, b) => s + Number(b.amount_cents), 0);
   const reqSet = new Set((reqs ?? []).map((r) => r.doc_type));
-  const team = await teamOptions(org.orgId);
-  const comp = kind === "carrier" ? await carrierCompliance(id, team) : null;
+  if (comp) for (const p of comp.policies) p.verified_by_name = team.find((m) => m.id === p.verified_by)?.name ?? null;
   const warnings = snapshot ? snapshotWarnings(snapshot) : [];
 
   return (
@@ -244,7 +247,7 @@ export async function CompanyDetail({ kind, id, error }: { kind: Kind; id: strin
   );
 }
 
-async function carrierCompliance(id: string, team: { id: string; name: string }[]) {
+async function carrierCompliance(id: string) {
   const supabase = await createClient();
   const [{ data: pol }, { data: trk }, { data: docRows }] = await Promise.all([
     supabase.from("carrier_insurance").select("*").eq("company_id", id).order("expires_on", { ascending: false }),
@@ -252,6 +255,9 @@ async function carrierCompliance(id: string, team: { id: string; name: string }[
     supabase.from("carrier_documents").select("id, type, file_name, uploaded_at, storage_path, insurance_id, truck_id").eq("company_id", id).order("uploaded_at", { ascending: false }),
   ]);
   const trucksRaw = (trk ?? []) as Omit<Truck, "duplicates">[];
+  const signedP = docRows?.length
+    ? supabase.storage.from("documents").createSignedUrls(docRows.map((d) => d.storage_path), 600)
+    : Promise.resolve({ data: [] as { path: string | null; signedUrl: string }[] });
   const { data: dupes } = trucksRaw.length
     ? await supabase.from("truck_duplicates").select("truck_id, match_on, other_carrier_id").in("truck_id", trucksRaw.map((t) => t.id))
     : { data: [] as { truck_id: string; match_on: string; other_carrier_id: string }[] };
@@ -264,13 +270,11 @@ async function carrierCompliance(id: string, team: { id: string; name: string }[
     })),
   }));
   const signed = new Map<string, string>();
-  if (docRows?.length) {
-    const { data: urls } = await supabase.storage.from("documents").createSignedUrls(docRows.map((d) => d.storage_path), 600);
-    urls?.forEach((u) => u.path && u.signedUrl && signed.set(u.path, u.signedUrl));
-  }
+  const { data: urls } = await signedP;
+  urls?.forEach((u) => u.path && u.signedUrl && signed.set(u.path, u.signedUrl));
   const docs: CarrierDoc[] = (docRows ?? []).map(({ storage_path, ...d }) => ({ ...d, url: signed.get(storage_path) ?? null }));
-  const policies: Policy[] = ((pol ?? []) as (Omit<Policy, "verified_by_name"> & { verified_by: string | null })[]).map((p) => ({
-    ...p, limit_cents: p.limit_cents == null ? null : Number(p.limit_cents), verified_by_name: team.find((m) => m.id === p.verified_by)?.name ?? null,
+  const policies = ((pol ?? []) as (Omit<Policy, "verified_by_name"> & { verified_by: string | null })[]).map((p) => ({
+    ...p, limit_cents: p.limit_cents == null ? null : Number(p.limit_cents), verified_by_name: null as string | null,
   }));
   const status = complianceStatus(policies, trucks);
   return { policies, trucks, docs, status };

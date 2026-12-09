@@ -24,8 +24,10 @@ export async function financialsFor(ids: string[]): Promise<Map<string, FinRow>>
   const map = new Map<string, FinRow>();
   if (ids.length === 0) return map;
   const supabase = await createClient();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data } = await supabase.from("load_financials").select("*").in("load_id", ids.slice(i, i + 200));
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+  const res = await Promise.all(chunks.map((c) => supabase.from("load_financials").select("*").in("load_id", c)));
+  for (const { data } of res) {
     for (const r of data ?? []) map.set(r.load_id, {
       load_id: r.load_id, revenue_cents: Number(r.revenue_cents), carrier_cost_cents: Number(r.carrier_cost_cents),
       other_cost_cents: Number(r.other_cost_cents), gross_profit_cents: Number(r.gross_profit_cents), net_profit_cents: Number(r.net_profit_cents),
@@ -38,8 +40,10 @@ export async function missingDocsFor(ids: string[]): Promise<Map<string, string[
   const map = new Map<string, string[]>();
   if (ids.length === 0) return map;
   const supabase = await createClient();
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data } = await supabase.from("load_doc_status").select("load_id, missing_docs").in("load_id", ids.slice(i, i + 200));
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+  const res = await Promise.all(chunks.map((c) => supabase.from("load_doc_status").select("load_id, missing_docs").in("load_id", c)));
+  for (const { data } of res) {
     for (const r of data ?? []) map.set(r.load_id, r.missing_docs ?? []);
   }
   return map;

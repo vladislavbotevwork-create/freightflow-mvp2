@@ -33,22 +33,22 @@ export default async function LoadsPage({ searchParams }: { searchParams: Promis
   const q = (sp.q ?? "").trim().slice(0, 100);
   const advanced = !!(sp.customer || sp.carrier || sp.from || sp.to || sp.pu_from || sp.pu_to || sp.equipment || sp.wh);
   // One search function in the database (RLS applies) returns matching load ids, newest first.
-  const { data: idRows, error } = await supabase.rpc("search_loads", {
+  // Everything that doesn't depend on the results runs in parallel with the search.
+  const [{ data: idRows, error }, team, alerts, customers, carriers] = await Promise.all([supabase.rpc("search_loads", {
     p_q: q || null, p_statuses: statuses ?? null, p_customer: isUuid(sp.customer) ? sp.customer : null, p_carrier: isUuid(sp.carrier) ? sp.carrier : null,
     p_dispatcher: who, p_origin: sp.from?.trim() || null, p_destination: sp.to?.trim() || null,
     p_pickup_from: isDate(sp.pu_from) ? sp.pu_from : null, p_pickup_to: isDate(sp.pu_to) ? sp.pu_to : null,
     p_equipment: sp.equipment || null, p_warehouse: sp.wh === "yes" ? true : sp.wh === "no" ? false : null, p_limit: 300,
-  });
+  }), teamOptions(org.orgId), insuranceAlerts(), companiesOfType("customer"), companiesOfType("carrier")]);
   const ids = ((idRows ?? []) as unknown as string[]).map((r) => (typeof r === "string" ? r : (r as { search_loads: string }).search_loads));
   const byId = new Map<string, LoadRow>();
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data } = await supabase.from("loads").select(LOAD_SELECT).in("id", ids.slice(i, i + 100));
-    for (const l of (data ?? []) as unknown as LoadRow[]) byId.set(l.id, l);
-  }
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+  const pages = await Promise.all(chunks.map((c) => supabase.from("loads").select(LOAD_SELECT).in("id", c)));
+  for (const { data } of pages) for (const l of (data ?? []) as unknown as LoadRow[]) byId.set(l.id, l);
   const loads = ids.map((id) => byId.get(id)).filter(Boolean) as LoadRow[];
-  const [customers, carriers] = await Promise.all([companiesOfType("customer"), companiesOfType("carrier")]);
   const carrierIds = [...new Set(loads.map((l) => l.carrier_id).filter(Boolean))] as string[];
-  const [fin, missing, team, comp, alerts] = await Promise.all([financialsFor(ids), missingDocsFor(ids), teamOptions(org.orgId), complianceFor(carrierIds), insuranceAlerts()]);
+  const [fin, missing, comp] = await Promise.all([financialsFor(ids), missingDocsFor(ids), complianceFor(carrierIds)]);
   const name = (id: string | null) => (id ? team.find((p) => p.id === id)?.name ?? "Former member" : null);
   const qs = (patch: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
