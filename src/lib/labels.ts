@@ -20,13 +20,13 @@ export const DOC_LABEL: Record<DocType, string> = {
 };
 
 export const CHARGE_KINDS = {
-  customer: ["linehaul", "fuel", "detention", "lumper", "layover", "tonu", "accessorial", "adjustment"],
-  carrier: ["linehaul", "fuel", "detention", "lumper", "layover", "tonu", "accessorial", "adjustment"],
-  other: ["expense", "admin", "adjustment"],
+  customer: ["linehaul", "fuel", "detention", "lumper", "layover", "tonu", "transload", "storage", "accessorial", "adjustment"],
+  carrier: ["linehaul", "fuel", "detention", "lumper", "layover", "tonu", "transload", "storage", "accessorial", "adjustment"],
+  other: ["transload", "storage", "expense", "admin", "adjustment"],
 } as const;
 export const KIND_LABEL: Record<string, string> = {
   linehaul: "Line haul", fuel: "Fuel surcharge", detention: "Detention", lumper: "Lumper", layover: "Layover",
-  tonu: "TONU", accessorial: "Other accessorial", expense: "Expense", admin: "Admin cost", adjustment: "Adjustment",
+  tonu: "TONU", transload: "Transload / cross-dock", storage: "Warehouse storage", accessorial: "Other accessorial", expense: "Expense", admin: "Admin cost", adjustment: "Adjustment",
 };
 export const SIDE_LABEL = { customer: "Customer pays you", carrier: "You pay carrier", other: "Your other costs" } as const;
 
@@ -102,3 +102,13 @@ export const normalizeId = (v: string | null | undefined) => {
   const s = (v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   return s === "" ? null : s;
 };
+
+// ---------------------------------------------------------------------------
+// Stops
+// ---------------------------------------------------------------------------
+export const STOP_TYPES = ["pickup", "warehouse", "delivery"] as const;
+export type StopType = (typeof STOP_TYPES)[number];
+export const STOP_TYPE_LABEL: Record<StopType, string> = { pickup: "Pickup", warehouse: "Warehouse / cross-dock", delivery: "Delivery" };
+export const STOP_REF_LABEL: Record<StopType, string> = { pickup: "Pickup #", warehouse: "Warehouse ref #", delivery: "Delivery #" };
+export const WAREHOUSE_SERVICES = ["cross_dock", "transload", "storage", "other"] as const;
+export const WAREHOUSE_SERVICE_LABEL: Record<string, string> = { cross_dock: "Cross-dock", transload: "Transload", storage: "Storage", other: "Other" };

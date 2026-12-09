@@ -42,12 +42,19 @@ export function NewLoadForm({ customers, carriers, team, me }: { customers: Co[]
               <Field label="Pickup city"><Input name="pickup_city" required /></Field>
               <Field label="State">{stateSelect("pickup_state")}</Field>
             </div>
-            <Field label="Pickup appointment"><Input name="pickup_at" type="datetime-local" /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Pickup appointment"><Input name="pickup_at" type="datetime-local" /></Field>
+              <Field label="Pickup #"><Input name="pickup_ref" /></Field>
+            </div>
             <div className="grid grid-cols-[1fr_6rem] gap-3">
               <Field label="Delivery city"><Input name="delivery_city" required /></Field>
               <Field label="State">{stateSelect("delivery_state")}</Field>
             </div>
-            <Field label="Delivery appointment"><Input name="delivery_at" type="datetime-local" /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Delivery appointment"><Input name="delivery_at" type="datetime-local" /></Field>
+              <Field label="Delivery #"><Input name="delivery_ref" /></Field>
+            </div>
+            <p className="text-xs text-slate-500">Going through a warehouse or cross-dock? Add it as a stop on the next screen.</p>
           </div>
         </Card>
         <Card title="People">
