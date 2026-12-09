@@ -1,13 +1,16 @@
 "use client";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { signIn, signUp } from "./actions";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
+import { track } from "@/components/marketing/meta-pixel";
 
-export function AuthForm({ next }: { next?: string }) {
-  const [mode, setMode] = useState<"in" | "up">("in");
+export function AuthForm({ next, initialMode = "in" }: { next?: string; initialMode?: "in" | "up" }) {
+  const [mode, setMode] = useState<"in" | "up">(initialMode);
   const [inState, inAction, inPending] = useActionState(signIn, undefined);
   const [upState, upAction, upPending] = useActionState(signUp, undefined);
   const state = mode === "in" ? inState : upState;
+  // A finished sign-up is the conversion Meta optimizes for.
+  useEffect(() => { if (upState?.ok) track("CompleteRegistration"); }, [upState]);
   return (
     <form action={mode === "in" ? inAction : upAction} className="space-y-4">
       <input type="hidden" name="next" value={next ?? ""} />
