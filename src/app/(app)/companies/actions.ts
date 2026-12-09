@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrg } from "@/lib/org";
 import { friendlyError, opt, type ActionState } from "@/lib/action";
-import { DOC_TYPES, US_STATES } from "@/lib/labels";
+import { CUSTOMER_CATEGORIES, DOC_TYPES, LEAD_SOURCES, RELATIONSHIP_STATUSES, US_STATES } from "@/lib/labels";
+import { parseDollars } from "@/lib/money";
 import { FmcsaNotConfigured, lookupCarrier } from "@/lib/fmcsa";
 
 const digits = z.string().trim().transform((v) => v.replace(/^(MC|DOT)[-\s#]*/i, "").replace(/\D/g, "")).transform((v) => (v === "" ? null : v))
@@ -21,6 +22,17 @@ const companySchema = z.object({
   email: z.string().trim().transform((v) => (v === "" ? null : v.toLowerCase())).refine((v) => v === null || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "Enter a valid email").nullable().optional(),
   payment_terms_days: z.string().trim().transform((v) => (v === "" ? null : Number(v))).refine((v) => v === null || (Number.isInteger(v) && v >= 0 && v <= 180), "Terms must be 0–180 days").nullable().optional(),
   notes: opt,
+  zip: z.string().trim().transform((v) => (v === "" ? null : v)).refine((v) => v === null || /^\d{5}(-\d{4})?$/.test(v), "ZIP must be 5 digits (or ZIP+4)").nullable().optional(),
+  website: opt,
+  category: z.string().trim().transform((v) => (v === "" ? null : v)).refine((v) => v === null || (CUSTOMER_CATEGORIES as readonly string[]).includes(v), "Pick a customer type").nullable().optional(),
+  lead_source: z.string().trim().transform((v) => (v === "" ? null : v)).refine((v) => v === null || (LEAD_SOURCES as readonly string[]).includes(v), "Pick where they came from").nullable().optional(),
+  lead_source_detail: z.string().trim().max(2000).transform((v) => (v === "" ? null : v)).nullable().optional(),
+  relationship_status: z.enum(RELATIONSHIP_STATUSES).optional(),
+  account_owner_id: z.string().trim().transform((v) => (v === "" ? null : v)).refine((v) => v === null || /^[0-9a-f-]{36}$/i.test(v), "Pick a team member").nullable().optional(),
+  credit_limit: z.string().trim().optional().transform((v, ctx) => {
+    if (!v) return null;
+    try { return parseDollars(v); } catch { ctx.addIssue({ code: "custom", message: "Enter a credit limit like 25,000" }); return z.NEVER; }
+  }),
 });
 
 const base = (type: string) => (type === "carrier" ? "/carriers" : "/customers");
@@ -30,14 +42,17 @@ export async function saveCompany(id: string | null, _: ActionState, form: FormD
   if (!can.editCompanies(org.role)) return { error: "Your role can't edit companies." };
   const p = companySchema.safeParse(Object.fromEntries(form));
   if (!p.success) return { error: p.error.issues[0].message };
+  const { credit_limit, ...fields } = p.data;
+  const row = { ...fields, credit_limit_cents: credit_limit };
   const supabase = await createClient();
   if (id) {
-    const { error } = await supabase.from("companies").update(p.data).eq("id", id);
+    const { error } = await supabase.from("companies").update(row).eq("id", id);
     if (error) return { error: friendlyError(error) };
     revalidatePath(`${base(p.data.type)}/${id}`);
+    revalidatePath(base(p.data.type));
     return { ok: true, message: "Saved." };
   }
-  const { data, error } = await supabase.from("companies").insert({ ...p.data, org_id: org.orgId }).select("id").single();
+  const { data, error } = await supabase.from("companies").insert({ ...row, org_id: org.orgId }).select("id").single();
   if (error) return { error: friendlyError(error) };
   redirect(`${base(p.data.type)}/${data.id}`);
 }

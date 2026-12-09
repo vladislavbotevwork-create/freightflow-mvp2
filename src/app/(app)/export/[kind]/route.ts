@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireOrg } from "@/lib/org";
 import { toCsv } from "@/lib/import/csv";
+import { teamOptions } from "@/lib/queries";
+import { CATEGORY_LABEL, LEAD_SOURCE_LABEL, RELATIONSHIP_LABEL } from "@/lib/labels";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 const PAGE = 1000;
@@ -26,12 +28,12 @@ async function inChunks<T>(ids: string[], q: (chunk: string[]) => PromiseLike<{ 
   return out;
 }
 
-const COMPANY_HEADERS = ["Company name", "MC number", "DOT number", "Street address", "City", "State", "Company phone", "Company email", "Payment terms (days)", "Notes", "Contact name", "Contact email", "Contact phone"];
+const COMPANY_HEADERS = ["Company name", "MC number", "DOT number", "Street address", "City", "State", "Company phone", "Company email", "Payment terms (days)", "Notes", "Contact name", "Contact email", "Contact phone", "ZIP", "Website", "Customer type", "Status", "Came from", "How / why"];
 
 async function companies(supabase: Client, orgId: string, type: "customer" | "carrier") {
-  type Row = { id: string; name: string; mc_number: string | null; dot_number: string | null; address: string | null; city: string | null; state: string | null; phone: string | null; email: string | null; payment_terms_days: number | null; notes: string | null };
+  type Row = { id: string; name: string; mc_number: string | null; dot_number: string | null; address: string | null; city: string | null; state: string | null; phone: string | null; email: string | null; payment_terms_days: number | null; notes: string | null; zip: string | null; website: string | null; category: string | null; relationship_status: string | null; lead_source: string | null; lead_source_detail: string | null };
   const list = await all<Row>((a, b) => supabase.from("companies")
-    .select("id, name, mc_number, dot_number, address, city, state, phone, email, payment_terms_days, notes")
+    .select("id, name, mc_number, dot_number, address, city, state, phone, email, payment_terms_days, notes, zip, website, category, relationship_status, lead_source, lead_source_detail")
     .eq("org_id", orgId).in("type", [type, "both"]).order("name").range(a, b));
   const contacts = await inChunks<{ company_id: string; name: string; email: string | null; phone: string | null }>(list.map((c) => c.id),
     (ids) => supabase.from("contacts").select("company_id, name, email, phone").in("company_id", ids).order("created_at"));
@@ -39,14 +41,15 @@ async function companies(supabase: Client, orgId: string, type: "customer" | "ca
   for (const c of contacts) if (!first.has(c.company_id)) first.set(c.company_id, c);
   return toCsv(COMPANY_HEADERS, list.map((c) => {
     const k = first.get(c.id);
-    return [c.name, c.mc_number, c.dot_number, c.address, c.city, c.state, c.phone, c.email, c.payment_terms_days, c.notes, k?.name, k?.email, k?.phone];
+    return [c.name, c.mc_number, c.dot_number, c.address, c.city, c.state, c.phone, c.email, c.payment_terms_days, c.notes, k?.name, k?.email, k?.phone,
+      c.zip, c.website, c.category ? CATEGORY_LABEL[c.category] : "", type === "customer" ? RELATIONSHIP_LABEL[c.relationship_status ?? ""] ?? "" : "", c.lead_source ? LEAD_SOURCE_LABEL[c.lead_source] : "", c.lead_source_detail];
   }));
 }
 
 async function loads(supabase: Client, orgId: string) {
-  type Row = { id: string; load_number: number; status: string; created_at: string; equipment: string | null; commodity: string | null; weight_lbs: number | null; customer_ref: string | null; po_number: string | null; bol_number: string | null; pro_number: string | null; customer: { name: string } | null; carrier: { name: string; mc_number: string | null } | null };
+  type Row = { id: string; load_number: number; status: string; created_at: string; equipment: string | null; commodity: string | null; weight_lbs: number | null; customer_ref: string | null; po_number: string | null; bol_number: string | null; pro_number: string | null; main_dispatcher_id: string | null; rep_user_id: string | null; carrier_booked_by_id: string | null; customer: { name: string } | null; carrier: { name: string; mc_number: string | null } | null; truck: { unit_number: string | null; plate: string | null } | null; dispatchers: { user_id: string }[] };
   const list = await all<Row>((a, b) => supabase.from("loads")
-    .select("id, load_number, status, created_at, equipment, commodity, weight_lbs, customer_ref, po_number, bol_number, pro_number, customer:companies!loads_customer_id_org_id_fkey(name), carrier:companies!loads_carrier_id_org_id_fkey(name, mc_number)")
+    .select("id, load_number, status, created_at, equipment, commodity, weight_lbs, customer_ref, po_number, bol_number, pro_number, main_dispatcher_id, rep_user_id, carrier_booked_by_id, truck:trucks!loads_truck_fk(unit_number, plate), dispatchers:load_dispatchers(user_id), customer:companies!loads_customer_id_org_id_fkey(name), carrier:companies!loads_carrier_id_org_id_fkey(name, mc_number)")
     .eq("org_id", orgId).order("load_number", { ascending: false }).range(a, b) as unknown as PromiseLike<{ data: Row[] | null; error: unknown }>);
   const ids = list.map((l) => l.id);
   const stops = await inChunks<{ load_id: string; seq: number; type: string; city: string; state: string; window_start: string | null }>(ids,
@@ -57,8 +60,10 @@ async function loads(supabase: Client, orgId: string) {
   const stopsBy = new Map<string, typeof stops>();
   for (const s of stops) stopsBy.set(s.load_id, [...(stopsBy.get(s.load_id) ?? []), s]);
   const day = (t: string | null | undefined) => (t ? t.slice(0, 10) : "");
+  const team = await teamOptions(orgId);
+  const who = (id: string | null | undefined) => (id ? team.find((p) => p.id === id)?.name ?? "" : "");
   return toCsv(
-    ["Load #", "Status", "Created", "Customer", "Carrier", "Carrier MC", "Origin", "Pickup date", "Destination", "Delivery date", "Stops", "Equipment", "Commodity", "Weight (lbs)", "Customer ref", "PO #", "BOL #", "PRO #", "Revenue (USD)", "Carrier cost (USD)", "Other costs (USD)", "Net profit (USD)", "Margin %"],
+    ["Load #", "Status", "Created", "Customer", "Carrier", "Carrier MC", "Origin", "Pickup date", "Destination", "Delivery date", "Stops", "Equipment", "Commodity", "Weight (lbs)", "Customer ref", "PO #", "BOL #", "PRO #", "Revenue (USD)", "Carrier cost (USD)", "Other costs (USD)", "Net profit (USD)", "Margin %", "Main dispatcher", "Responsible dispatchers", "Sold by", "Truck booked by", "Truck"],
     list.map((l) => {
       const s = stopsBy.get(l.id) ?? [];
       const pu = s.find((x) => x.type === "pickup");
@@ -68,7 +73,9 @@ async function loads(supabase: Client, orgId: string) {
       return [l.load_number, l.status, day(l.created_at), l.customer?.name, l.carrier?.name, l.carrier?.mc_number,
         pu ? `${pu.city}, ${pu.state}` : "", day(pu?.window_start), del ? `${del.city}, ${del.state}` : "", day(del?.window_start), s.length,
         l.equipment, l.commodity, l.weight_lbs, l.customer_ref, l.po_number, l.bol_number, l.pro_number,
-        money(f?.revenue_cents), money(f?.carrier_cost_cents), money(f?.other_cost_cents), money(f?.net_profit_cents), margin];
+        money(f?.revenue_cents), money(f?.carrier_cost_cents), money(f?.other_cost_cents), money(f?.net_profit_cents), margin,
+        who(l.main_dispatcher_id), (l.dispatchers ?? []).map((d) => who(d.user_id)).filter(Boolean).join("; "), who(l.rep_user_id), who(l.carrier_booked_by_id),
+        l.truck ? (l.truck.unit_number ?? l.truck.plate ?? "") : ""];
     }));
 }
 
@@ -106,7 +113,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ kind: stri
       case "carriers": csv = await companies(supabase, org.orgId, "carrier"); break;
       case "loads": csv = await loads(supabase, org.orgId); break;
       case "invoices": csv = await invoices(supabase, org.orgId); break;
-      case "template-customer": case "template-carrier": csv = toCsv(COMPANY_HEADERS, TEMPLATE_ROWS[kind]); break;
+      case "template-customer": case "template-carrier": csv = toCsv(COMPANY_HEADERS.slice(0, 13), TEMPLATE_ROWS[kind]); break;
       default: return new NextResponse("Not found", { status: 404 });
     }
   } catch {

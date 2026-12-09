@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useState } from "react";
-import { deleteStop, saveCarrierBill, saveStop, setStatus, updateLoadDetails } from "../actions";
+import { deleteStop, saveCarrierBill, saveStop, setStatus, updateLoadDetails, updateLoadPeople } from "../actions";
 import { Button, Card, ErrorNote, Field, Input, Select, Textarea } from "@/components/ui";
 import { EQUIPMENT, MANUAL_STATUSES, STATUS_LABEL, US_STATES, formatDateTime, type LoadStatus } from "@/lib/labels";
 import { formatCents } from "@/lib/money";
@@ -27,7 +27,9 @@ export function StatusForm({ loadId, status }: { loadId: string; status: LoadSta
 
 type Co = { id: string; name: string; mc_number?: string | null };
 
-export function DetailsForm({ loadId, load, customers, carriers, editable }: { loadId: string; load: LoadRow; customers: Co[]; carriers: Co[]; editable: boolean }) {
+type TruckOpt = { id: string; label: string; expired: boolean };
+
+export function DetailsForm({ loadId, load, customers, carriers, trucks, editable }: { loadId: string; load: LoadRow; customers: Co[]; carriers: Co[]; trucks: TruckOpt[]; editable: boolean }) {
   const [state, action, pending] = useActionState(updateLoadDetails.bind(null, loadId), undefined);
   return (
     <Card title="Details">
@@ -38,6 +40,9 @@ export function DetailsForm({ loadId, load, customers, carriers, editable }: { l
           </Field>
           <Field label="Carrier">
             <Select name="carrier_id" defaultValue={load.carrier_id ?? ""}><option value="">—</option>{carriers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.mc_number ? ` · MC ${c.mc_number}` : ""}</option>)}</Select>
+          </Field>
+          <Field label="Truck" hint={load.carrier_id ? (trucks.length ? "Trucks on file for this carrier." : "Add trucks on the carrier profile.") : "Pick a carrier first."}>
+            <Select name="truck_id" defaultValue={load.truck_id ?? ""}><option value="">—</option>{trucks.map((t) => <option key={t.id} value={t.id}>{t.label}{t.expired ? " (insurance expired)" : ""}</option>)}</Select>
           </Field>
           <Field label="Equipment"><Select name="equipment" defaultValue={load.equipment ?? ""}><option value="">—</option>{EQUIPMENT.map((e) => <option key={e}>{e}</option>)}</Select></Field>
           <Field label="Commodity"><Input name="commodity" defaultValue={load.commodity ?? ""} /></Field>
@@ -136,6 +141,51 @@ export function CarrierBillForm({ loadId, carrierId, carrierCostCents, bill, edi
           <label className="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" name="quick_pay" defaultChecked={bill?.quick_pay} /> Quick pay requested</label>
           {editable && <div className="col-span-2 flex items-center gap-3"><Button variant="secondary" disabled={pending}>{bill ? "Update bill" : "Enter bill"}</Button>{state?.message && <span className="text-sm text-emerald-700">{state.message}</span>}</div>}
           <div className="col-span-2"><ErrorNote message={state?.error} /></div>
+        </fieldset>
+      </form>
+    </Card>
+  );
+}
+
+type Person = { id: string; name: string };
+
+export function PeopleCard({ loadId, load, team, editable }: { loadId: string; load: LoadRow; team: Person[]; editable: boolean }) {
+  const [state, action, pending] = useActionState(updateLoadPeople.bind(null, loadId), undefined);
+  const current = new Set((load.dispatchers ?? []).map((d) => d.user_id));
+  const [main, setMain] = useState(load.main_dispatcher_id ?? "");
+  const pick = (name: string, value: string | null) => (
+    <Select name={name} defaultValue={value ?? ""}><option value="">—</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+  );
+  return (
+    <Card title="People on this load">
+      <form action={action}>
+        <fieldset disabled={!editable} className="grid gap-3 sm:grid-cols-3">
+          <Field label="Main dispatcher" hint="The one person managing this move.">
+            <Select name="main_dispatcher_id" value={main} onChange={(e) => setMain(e.target.value)}><option value="">—</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+          </Field>
+          <Field label="Sold to customer by" hint="Who booked the load with the customer.">{pick("rep_user_id", load.rep_user_id)}</Field>
+          <Field label="Truck booked by" hint="Who booked the carrier.">{pick("carrier_booked_by_id", load.carrier_booked_by_id)}</Field>
+          <div className="sm:col-span-3">
+            <div className="mb-1 text-sm font-medium text-slate-700">Responsible dispatchers</div>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+              {team.map((p) => (
+                <label key={p.id} className="flex items-center gap-2">
+                  {p.id === main
+                    ? <input key="main" type="checkbox" checked disabled readOnly />
+                    : <input key="other" type="checkbox" name="dispatchers" value={p.id} defaultChecked={current.has(p.id)} />}
+                  {p.name}{p.id === main && <span className="text-xs text-slate-500">(main)</span>}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">Everyone working on the load. The main dispatcher is always included.</p>
+          </div>
+          {editable && (
+            <div className="flex items-center gap-3 sm:col-span-3">
+              <Button variant="secondary" disabled={pending}>Save people</Button>
+              {state?.message && <span className="text-sm text-emerald-700">{state.message}</span>}
+              <ErrorNote message={state?.error} />
+            </div>
+          )}
         </fieldset>
       </form>
     </Card>
