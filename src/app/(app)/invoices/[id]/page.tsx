@@ -58,7 +58,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <div><div className="text-xs font-medium text-slate-500">References</div><div>Load #{load?.load_number}</div>{load?.customer_ref && <div>Ref {load.customer_ref}</div>}{load?.po_number && <div>PO {load.po_number}</div>}{load?.bol_number && <div>BOL {load.bol_number}</div>}</div>
         </section>
         <section className="mb-6 rounded-md bg-slate-50 p-3 text-sm">
-          {stops.map((s) => <div key={s.seq}>{s.type === "pickup" ? "Pickup" : "Delivery"}: {s.city}, {s.state} · {formatDate(s.actual_at ?? s.window_start)}</div>)}
+          {stops.map((s) => <div key={s.seq}>{s.type === "pickup" ? "Pickup" : s.type === "warehouse" ? "Warehouse" : "Delivery"}: {s.city}, {s.state} · {formatDate(s.actual_at ?? s.window_start)}</div>)}
         </section>
         <table className="w-full text-sm">
           <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="py-2">Description</th><th className="py-2 text-right">Amount</th></tr></thead>

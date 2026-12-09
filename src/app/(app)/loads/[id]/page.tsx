@@ -2,13 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrg } from "@/lib/org";
-import { companiesOfType, LOAD_SELECT, lane, riskOf, sortedStops, type LoadRow } from "@/lib/queries";
+import { companiesOfType, LOAD_SELECT, lane, riskOf, sortedStops, teamOptions, type LoadRow } from "@/lib/queries";
+import { complianceFor } from "@/lib/compliance";
 import { computeLoadFinancials, formatCents, type Charge } from "@/lib/money";
-import { DOC_LABEL, STATUS_LABEL, STATUS_TONE, formatDate, formatDateTime, type DocType } from "@/lib/labels";
+import { DOC_LABEL, STATUS_LABEL, STATUS_TONE, expiryState, expiryText, formatDate, formatDateTime, type DocType } from "@/lib/labels";
 import { Badge, Card, PageHeader, Button } from "@/components/ui";
 import { MoneyCard } from "./money-card";
 import { DocumentsCard } from "./documents-card";
-import { DetailsForm, StatusForm, StopsCard, CarrierBillForm } from "./forms";
+import { DetailsForm, PeopleCard, StatusForm, StopsCard, CarrierBillForm } from "./forms";
 import { duplicateLoad } from "../actions";
 import { issueInvoiceFromLoad } from "@/app/(app)/billing/actions";
 
@@ -20,7 +21,7 @@ export default async function LoadPage({ params }: { params: Promise<{ id: strin
   if (!data) notFound();
   const load = data as unknown as LoadRow;
 
-  const [charges, docs, docStatus, invoice, bill, events, customers, carriers, snapshot] = await Promise.all([
+  const [charges, docs, docStatus, invoice, bill, events, customers, carriers, snapshot, team, comp, trucksRes] = await Promise.all([
     supabase.from("load_charges").select("id, side, kind, amount_cents, description").eq("load_id", id).order("created_at"),
     supabase.from("documents").select("id, type, status, file_name, storage_path, uploaded_at, size_bytes").eq("load_id", id).order("uploaded_at", { ascending: false }),
     supabase.from("load_doc_status").select("missing_docs").eq("load_id", id).maybeSingle(),
@@ -32,14 +33,26 @@ export default async function LoadPage({ params }: { params: Promise<{ id: strin
     load.carrier_id
       ? supabase.from("carrier_snapshots").select("*").eq("company_id", load.carrier_id).order("fetched_at", { ascending: false }).limit(1).maybeSingle()
       : Promise.resolve({ data: null }),
+    teamOptions(org.orgId),
+    complianceFor(load.carrier_id ? [load.carrier_id] : []),
+    load.carrier_id
+      ? supabase.from("trucks").select("id, unit_number, plate, vin, kind, active, insurance_expires_on").eq("carrier_id", load.carrier_id).order("unit_number")
+      : Promise.resolve({ data: [] as { id: string; unit_number: string | null; plate: string | null; vin: string | null; kind: string; active: boolean; insurance_expires_on: string | null }[] }),
   ]);
+  const truckRows = trucksRes.data ?? [];
+  const trucks = truckRows.filter((t) => t.active || t.id === load.truck_id).map((t) => ({
+    id: t.id, expired: expiryState(t.insurance_expires_on).state === "expired",
+    label: [t.unit_number ? `Unit ${t.unit_number}` : null, t.plate ? `Plate ${t.plate}` : null, !t.unit_number && !t.plate && t.vin ? `VIN …${t.vin.slice(-6)}` : null].filter(Boolean).join(" · "),
+  }));
+  const assignedTruck = truckRows.find((t) => t.id === load.truck_id);
+  const carrierComp = load.carrier_id ? comp.get(load.carrier_id) : undefined;
   const chargeRows = (charges.data ?? []).map((c) => ({ ...c, amount_cents: Number(c.amount_cents) }));
   const fin = computeLoadFinancials(chargeRows as Charge[]);
   const missing = (docStatus.data?.missing_docs ?? []) as DocType[];
   const risk = riskOf(load);
   const actorIds = [...new Set((events.data ?? []).map((e) => e.actor_id).filter(Boolean))] as string[];
-  const { data: actors } = actorIds.length ? await supabase.from("profiles").select("user_id, full_name").in("user_id", actorIds) : { data: [] };
-  const who = (uid: string | null) => actors?.find((a) => a.user_id === uid)?.full_name ?? "System";
+  const actors = team.filter((p) => actorIds.includes(p.id)).map((p) => ({ user_id: p.id, full_name: p.name }));
+  const who = (uid: string | null) => actors.find((a) => a.user_id === uid)?.full_name ?? (uid ? "A former team member" : "System");
 
   // signed URLs for documents (10 minutes)
   const signed = new Map<string, string>();
@@ -77,9 +90,18 @@ export default async function LoadPage({ params }: { params: Promise<{ id: strin
       <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
         <div className="space-y-4">
           <StopsCard loadId={id} stops={sortedStops(load)} editable={can.editLoads(org.role)} />
-          <DetailsForm loadId={id} load={load} customers={customers} carriers={carriers} editable={can.editLoads(org.role)} />
+          <PeopleCard loadId={id} load={load} team={team} editable={can.editLoads(org.role)} />
+          <DetailsForm loadId={id} load={load} customers={customers} carriers={carriers} trucks={trucks} editable={can.editLoads(org.role)} />
           {load.carrier && (
             <Card title="Carrier check" actions={<Link className="text-xs text-brand-700 hover:underline" href={`/carriers/${load.carrier.id}`}>Carrier profile</Link>}>
+              {carrierComp && (carrierComp.issues.length > 0
+                ? <div className={`mb-3 rounded-md px-3 py-2 text-sm ${carrierComp.state === "soon" ? "bg-amber-50 text-amber-900" : "bg-red-50 text-red-800"}`}>{carrierComp.issues.map((i) => <div key={i}>⚠ {i}</div>)}</div>
+                : <div className="mb-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Carrier insurance on file is current.</div>)}
+              {assignedTruck && (
+                <p className={`mb-3 text-sm ${expiryState(assignedTruck.insurance_expires_on).state === "expired" ? "text-red-700" : "text-slate-700"}`}>
+                  Truck {assignedTruck.unit_number ?? assignedTruck.plate ?? ""}: {expiryText(assignedTruck.insurance_expires_on).toLowerCase()}
+                </p>
+              )}
               {snapshot.data ? (
                 <div className="grid gap-2 text-sm sm:grid-cols-2">
                   <div><span className="text-slate-500">Legal name:</span> {snapshot.data.legal_name ?? "—"}</div>
@@ -120,7 +142,7 @@ function describe(e: Ev): string {
   if (e.entity === "loads" && e.action === "update") {
     if (a.status !== b.status) return `changed status ${STATUS_LABEL[b.status as keyof typeof STATUS_LABEL] ?? b.status} → ${STATUS_LABEL[a.status as keyof typeof STATUS_LABEL] ?? a.status}`;
     const changed = Object.keys(a).filter((k) => !["updated_at"].includes(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
-    return `updated ${changed.join(", ").replace(/_/g, " ") || "the load"}`;
+    return `updated ${changed.join(", ").replace(/_/g, " ").replace(/ id\b/g, "").replace("rep user", "sold by") || "the load"}`;
   }
   if (e.entity === "load_charges") {
     const c = (e.action === "delete" ? b : a) as { side?: string; kind?: string; amount_cents?: number };
@@ -132,6 +154,7 @@ function describe(e: Ev): string {
     if (e.action === "update") return `marked ${DOC_LABEL[d.type!] ?? "document"} as ${d.status}`;
     return `${e.action === "insert" ? "uploaded" : "deleted"} ${DOC_LABEL[d.type!] ?? "document"} (${d.file_name})`;
   }
+  if (e.entity === "load_dispatchers") return `${e.action === "insert" ? "added" : "removed"} a responsible dispatcher`;
   if (e.entity === "stops") return `${e.action === "insert" ? "added" : e.action === "delete" ? "removed" : "updated"} a stop`;
   if (e.entity === "invoices") return `${e.action === "insert" ? "issued" : "updated"} invoice ${(a.number ?? b.number) as string}`;
   if (e.entity === "invoice_payments") return `recorded a payment of ${formatCents(Number((a.amount_cents ?? b.amount_cents) as number))}`;

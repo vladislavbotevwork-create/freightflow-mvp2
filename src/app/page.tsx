@@ -78,7 +78,7 @@ const FAQ = [
 export default async function Home() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (user) redirect("/dashboard");
+  if (user) redirect("/loads");
 
   return (
     <div className="bg-white text-slate-900">

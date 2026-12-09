@@ -4,9 +4,9 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
 import type { ActionState } from "@/lib/action";
+import { safeNext } from "@/lib/safe-next";
 
 const creds = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(8, "Use at least 8 characters") });
-const safeNext = (n: unknown) => (typeof n === "string" && n.startsWith("/") && !n.startsWith("//") ? n : "/dashboard");
 
 export async function signIn(_: ActionState, form: FormData): Promise<ActionState> {
   const p = creds.safeParse({ email: form.get("email"), password: form.get("password") });
@@ -31,7 +31,29 @@ export async function signUp(_: ActionState, form: FormData): Promise<ActionStat
   if (error) return { error: error.message };
   if (!data.session) return { ok: true, message: "Check your email to confirm your account, then sign in." };
   await supabase.rpc("accept_invitations");
-  redirect("/dashboard");
+  redirect("/loads");
+}
+
+export async function requestPasswordReset(_: ActionState, form: FormData): Promise<ActionState> {
+  const p = z.string().trim().toLowerCase().email("Enter a valid email").safeParse(form.get("email"));
+  if (!p.success) return { error: p.error.issues[0].message };
+  const supabase = await createClient();
+  await supabase.auth.resetPasswordForEmail(p.data, { redirectTo: `${env.APP_URL}/account/password` });
+  // Same answer whether or not the account exists, so emails can't be probed.
+  return { ok: true, message: "If an account exists for that email, a reset link is on its way." };
+}
+
+export async function updatePassword(_: ActionState, form: FormData): Promise<ActionState> {
+  const p = z.object({
+    password: z.string().min(8, "Use at least 8 characters"),
+    confirm: z.string(),
+  }).refine((v) => v.password === v.confirm, { message: "Passwords don't match" })
+    .safeParse({ password: form.get("password"), confirm: form.get("confirm") });
+  if (!p.success) return { error: p.error.issues[0].message };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password: p.data.password });
+  if (error) return { error: error.message };
+  redirect("/loads");
 }
 
 export async function signOut() {

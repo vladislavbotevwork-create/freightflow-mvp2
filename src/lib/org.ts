@@ -20,8 +20,10 @@ export interface OrgContext {
 /** Current user + selected organization. Redirects to login / onboarding when missing. */
 export const requireOrg = cache(async (): Promise<OrgContext> => {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const { data: claimData } = await supabase.auth.getClaims();
+  const claims = claimData?.claims;
+  if (!claims?.sub) redirect("/login");
+  const user = { id: claims.sub, email: (claims.email as string | undefined) ?? "" };
   const { data: memberships } = await supabase
     .from("memberships")
     .select("role, org_id, organizations(name, plan, subscription_status, trial_ends_at)")

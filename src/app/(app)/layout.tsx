@@ -12,7 +12,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen lg:grid lg:grid-cols-[232px_1fr]">
       <aside className="border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between px-5 py-4 lg:block">
-          <Link href="/dashboard" className="text-base font-semibold text-brand-900">{BRAND.name}</Link>
+          <Link href="/loads" className="text-base font-semibold text-brand-900">{BRAND.name}</Link>
           <div className="text-xs text-slate-500 lg:mt-1">{org.orgName}</div>
         </div>
         <NavLinks />
