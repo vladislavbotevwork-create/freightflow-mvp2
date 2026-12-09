@@ -31,7 +31,7 @@ export async function signUp(_: ActionState, form: FormData): Promise<ActionStat
   if (error) return { error: error.message };
   if (!data.session) return { ok: true, message: "Check your email to confirm your account, then sign in." };
   await supabase.rpc("accept_invitations");
-  redirect("/dashboard");
+  redirect("/loads");
 }
 
 export async function requestPasswordReset(_: ActionState, form: FormData): Promise<ActionState> {
@@ -53,7 +53,7 @@ export async function updatePassword(_: ActionState, form: FormData): Promise<Ac
   const supabase = await createClient();
   const { error } = await supabase.auth.updateUser({ password: p.data.password });
   if (error) return { error: error.message };
-  redirect("/dashboard");
+  redirect("/loads");
 }
 
 export async function signOut() {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { requireOrg } from "@/lib/org";
+import { can, requireOrg } from "@/lib/org";
 import { parseDollars } from "@/lib/money";
 import { friendlyError, opt, type ActionState } from "@/lib/action";
 import { CHARGE_KINDS, DOC_TYPES, MANUAL_STATUSES, US_STATES } from "@/lib/labels";
@@ -14,6 +14,27 @@ const dollars = z.string().trim().transform((v, ctx) => {
   try { return parseDollars(v); } catch { ctx.addIssue({ code: "custom", message: "Enter an amount like 3600 or 3,600.00" }); return z.NEVER; }
 });
 const dt = z.string().trim().transform((v) => (v ? new Date(v).toISOString() : null));
+const uuidOpt = z.string().trim().transform((v) => (v === "" ? null : v)).refine((v) => v === null || /^[0-9a-f-]{36}$/i.test(v), "Pick a team member").nullable().optional();
+const people = z.object({ main_dispatcher_id: uuidOpt, rep_user_id: uuidOpt, carrier_booked_by_id: uuidOpt });
+const ids = (form: FormData, key: string) => [...new Set(form.getAll(key).map(String).filter((v) => /^[0-9a-f-]{36}$/i.test(v)))];
+
+/** Makes the load's responsible dispatchers exactly `wanted` (plus the main dispatcher). */
+async function syncDispatchers(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, loadId: string, wanted: string[], main: string | null) {
+  const want = new Set(wanted);
+  if (main) want.add(main);
+  const { data: cur } = await supabase.from("load_dispatchers").select("user_id").eq("load_id", loadId);
+  const have = new Set((cur ?? []).map((r) => r.user_id));
+  const remove = [...have].filter((u) => !want.has(u));
+  const add = [...want].filter((u) => !have.has(u));
+  if (remove.length) {
+    const { error } = await supabase.from("load_dispatchers").delete().eq("load_id", loadId).in("user_id", remove);
+    if (error) throw error;
+  }
+  if (add.length) {
+    const { error } = await supabase.from("load_dispatchers").insert(add.map((user_id) => ({ org_id: orgId, load_id: loadId, user_id })));
+    if (error) throw error;
+  }
+}
 
 async function companyIdFor(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, type: "customer" | "carrier", id: string | null, newName: string | null) {
   if (id) return id;
@@ -31,7 +52,7 @@ export async function createLoad(_: ActionState, form: FormData): Promise<Action
     pickup_city: z.string().trim().min(1, "Pickup city is required"), pickup_state: state,
     pickup_at: dt, delivery_city: z.string().trim().min(1, "Delivery city is required"), delivery_state: state, delivery_at: dt,
     customer_rate: dollars, carrier_rate: dollars,
-  }).safeParse(Object.fromEntries(form));
+  }).and(people).safeParse(Object.fromEntries(form));
   if (!p.success) return { error: p.error.issues[0].message };
   const d = p.data;
   if (!d.customer_id && !d.new_customer) return { error: "Choose a customer or type a new customer name." };
@@ -40,10 +61,13 @@ export async function createLoad(_: ActionState, form: FormData): Promise<Action
     const customer_id = await companyIdFor(supabase, org.orgId, "customer", d.customer_id ?? null, d.new_customer ?? null);
     const carrier_id = await companyIdFor(supabase, org.orgId, "carrier", d.carrier_id ?? null, d.new_carrier ?? null);
     const { data: load, error } = await supabase.from("loads").insert({
-      org_id: org.orgId, customer_id, carrier_id, rep_user_id: org.userId, equipment: d.equipment, commodity: d.commodity,
+      org_id: org.orgId, customer_id, carrier_id, equipment: d.equipment, commodity: d.commodity,
       customer_ref: d.customer_ref, status: carrier_id ? "booked" : "quoted",
+      rep_user_id: d.rep_user_id ?? null, main_dispatcher_id: d.main_dispatcher_id ?? null,
+      carrier_booked_by_id: carrier_id ? (d.carrier_booked_by_id ?? null) : null,
     }).select("id").single();
     if (error) throw error;
+    await syncDispatchers(supabase, org.orgId, load.id, ids(form, "dispatchers"), d.main_dispatcher_id ?? null);
     const { error: se } = await supabase.from("stops").insert([
       { org_id: org.orgId, load_id: load.id, seq: 1, type: "pickup", city: d.pickup_city, state: d.pickup_state, window_start: d.pickup_at },
       { org_id: org.orgId, load_id: load.id, seq: 2, type: "delivery", city: d.delivery_city, state: d.delivery_state, window_start: d.delivery_at },
@@ -70,13 +94,32 @@ export async function updateLoadDetails(loadId: string, _: ActionState, form: Fo
   const p = z.object({
     customer_id: opt, carrier_id: opt, equipment: opt, commodity: opt,
     weight_lbs: z.string().trim().transform((v) => (v ? Number(v) : null)).pipe(z.number().int().min(0).max(200000).nullable()),
-    customer_ref: opt, po_number: opt, bol_number: opt, pro_number: opt, notes: opt,
+    customer_ref: opt, po_number: opt, bol_number: opt, pro_number: opt, notes: opt, truck_id: uuidOpt,
   }).safeParse(Object.fromEntries(form));
   if (!p.success) return { error: p.error.issues[0].message };
   const supabase = await createClient();
   const { error } = await supabase.from("loads").update(p.data).eq("id", loadId);
   if (error) return { error: friendlyError(error) };
   revalidatePath(`/loads/${loadId}`);
+  return { ok: true, message: "Saved." };
+}
+
+/** Who sold it, who booked the truck, main dispatcher and everyone responsible. */
+export async function updateLoadPeople(loadId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const org = await requireOrg();
+  if (!can.editLoads(org.role)) return { error: "Your role can't change who is on a load." };
+  const p = people.safeParse(Object.fromEntries(form));
+  if (!p.success) return { error: p.error.issues[0].message };
+  const supabase = await createClient();
+  try {
+    const { error } = await supabase.from("loads").update(p.data).eq("id", loadId);
+    if (error) throw error;
+    await syncDispatchers(supabase, org.orgId, loadId, ids(form, "dispatchers"), p.data.main_dispatcher_id ?? null);
+  } catch (e) {
+    return { error: friendlyError(e) };
+  }
+  revalidatePath(`/loads/${loadId}`);
+  revalidatePath("/loads");
   return { ok: true, message: "Saved." };
 }
 
@@ -203,7 +246,7 @@ export async function duplicateLoad(loadId: string) {
   if (!src) throw new Error("Load not found");
   const { data: copy, error } = await supabase.from("loads").insert({
     org_id: org.orgId, customer_id: src.customer_id, carrier_id: src.carrier_id, equipment: src.equipment,
-    commodity: src.commodity, weight_lbs: src.weight_lbs, rep_user_id: org.userId, status: "quoted",
+    commodity: src.commodity, weight_lbs: src.weight_lbs, rep_user_id: org.userId, main_dispatcher_id: org.userId, status: "quoted",
   }).select("id").single();
   if (error) throw new Error(friendlyError(error));
   type S = { seq: number; type: string; facility: string | null; address: string | null; city: string; state: string; zip: string | null };

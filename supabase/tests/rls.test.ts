@@ -192,3 +192,64 @@ describe("integrity guards", () => {
     await expect(as(db, alice, () => q(`insert into load_charges(org_id,load_id,side,kind,amount_cents) values ($1,$2,'customer','fuel',100)`, [orgA, loadA]))).rejects.toThrow(/locked/);
   });
 });
+
+describe("carrier insurance, trucks, load people", () => {
+  let truck1: string, carrB: string, loadP: string;
+
+  it("adds insurance and trucks; another tenant can't see them", async () => {
+    await as(db, dan, async () => {
+      await q(`insert into carrier_insurance(org_id,company_id,coverage,insurer_name,expires_on) values ($1,$2,'auto_liability','Progressive','2027-01-31')`, [orgA, carrA]);
+      truck1 = (await q(`insert into trucks(org_id,carrier_id,unit_number,vin,plate,plate_state,insurance_expires_on) values ($1,$2,'101','1XKYD49X0LJ123456','ABC123','TX','2027-03-01') returning id`, [orgA, carrA]))[0].id;
+    });
+    await as(db, bob, async () => {
+      for (const t of ["carrier_insurance", "trucks", "carrier_documents", "load_dispatchers", "truck_duplicates"]) {
+        expect(await q(`select * from ${t} where org_id = $1`, [orgA]), t).toHaveLength(0);
+      }
+    });
+    await expect(as(db, vera, () => q(`insert into trucks(org_id,carrier_id,unit_number) values ($1,$2,'9')`, [orgA, carrA]))).rejects.toThrow(/row-level security/);
+    await expect(as(db, bob, () => q(`insert into trucks(org_id,carrier_id,unit_number) values ($1,$2,'9')`, [orgB, carrA]))).rejects.toThrow(/foreign key/);
+  });
+
+  it("trucks only on carriers", async () => {
+    await expect(as(db, alice, () => q(`insert into trucks(org_id,carrier_id,unit_number) values ($1,$2,'1')`, [orgA, custA]))).rejects.toThrow(/only be added to carriers/);
+  });
+
+  it("flags the same VIN under another carrier", async () => {
+    await as(db, alice, async () => {
+      carrB = (await q(`insert into companies(org_id,type,name) values ($1,'carrier','Other Trucking') returning id`, [orgA]))[0].id;
+      await q(`insert into trucks(org_id,carrier_id,unit_number,vin) values ($1,$2,'7','1XKYD49X0LJ123456')`, [orgA, carrB]);
+      const d = await q(`select * from truck_duplicates where truck_id = $1`, [truck1]);
+      expect(d).toHaveLength(1);
+      expect(d[0].other_carrier_id).toBe(carrB);
+      expect(d[0].match_on).toBe("vin");
+    });
+  });
+
+  it("load people must be team members; main dispatcher is auto-added", async () => {
+    await expect(as(db, alice, () => q(`insert into loads(org_id,customer_id,main_dispatcher_id) values ($1,$2,$3)`, [orgA, custA, bob]))).rejects.toThrow(/member of your team/);
+    await expect(as(db, alice, () => q(`insert into loads(org_id,customer_id,carrier_booked_by_id) values ($1,$2,$3)`, [orgA, custA, bob]))).rejects.toThrow(/member of your team/);
+    loadP = await as(db, alice, async () => (await q(`insert into loads(org_id,customer_id,carrier_id,main_dispatcher_id,rep_user_id,carrier_booked_by_id,truck_id) values ($1,$2,$3,$4,$5,$4,$6) returning id`, [orgA, custA, carrA, dan, alice, truck1]))[0].id);
+    const rows = await as(db, alice, () => q(`select user_id from load_dispatchers where load_id = $1`, [loadP]));
+    expect(rows.map((r) => r.user_id)).toEqual([dan]);
+    await expect(as(db, alice, () => q(`insert into load_dispatchers(org_id,load_id,user_id) values ($1,$2,$3)`, [orgA, loadP, bob]))).rejects.toThrow(/member of your team/);
+    await as(db, alice, () => q(`insert into load_dispatchers(org_id,load_id,user_id) values ($1,$2,$3)`, [orgA, loadP, vera]));
+    await expect(as(db, bob, () => q(`insert into load_dispatchers(org_id,load_id,user_id) values ($1,$2,$3)`, [orgA, loadP, bob]))).rejects.toThrow(/row-level security|member of your team/);
+  });
+
+  it("truck must match the carrier; changing carrier clears the truck", async () => {
+    await expect(as(db, alice, () => q(`insert into loads(org_id,customer_id,carrier_id,truck_id) values ($1,$2,$3,$4)`, [orgA, custA, carrB, truck1]))).rejects.toThrow(/different carrier/);
+    await as(db, alice, () => q(`update loads set carrier_id = $2 where id = $1`, [loadP, carrB]));
+    const r = await as(db, alice, () => q(`select truck_id from loads where id = $1`, [loadP]));
+    expect(r[0].truck_id).toBeNull();
+  });
+
+  it("customer account owner must be on the team", async () => {
+    await expect(as(db, alice, () => q(`update companies set account_owner_id = $2 where id = $1`, [custA, bob]))).rejects.toThrow(/member of your team/);
+    await as(db, alice, () => q(`update companies set account_owner_id = $2, category = 'manufacturer', lead_source = 'referral' where id = $1`, [custA, dan]));
+  });
+
+  it("carrier files must live under the carrier's folder", async () => {
+    await expect(as(db, alice, () => q(`insert into carrier_documents(org_id,company_id,type,file_name,storage_path) values ($1,$2,'coi','a.pdf',$3)`, [orgA, carrA, `${orgA}/x/a.pdf`]))).rejects.toThrow(/check constraint/);
+    await as(db, alice, () => q(`insert into carrier_documents(org_id,company_id,type,file_name,storage_path) values ($1,$2,'coi','a.pdf',$3)`, [orgA, carrA, `${orgA}/carriers/${carrA}/a.pdf`]));
+  });
+});

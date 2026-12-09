@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const ITEMS = [
-  ["/dashboard", "Dashboard"], ["/loads", "Loads"], ["/billing", "Billing"], ["/customers", "Customers"],
+  ["/loads", "Loads"], ["/dashboard", "Dashboard"], ["/billing", "Billing"], ["/customers", "Customers"],
   ["/carriers", "Carriers"], ["/reports", "Reports"], ["/settings", "Settings"],
 ] as const;
 

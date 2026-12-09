@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams;
   const tokenHash = q.get("token_hash");
   const type = q.get("type") as EmailOtpType | null;
-  const fallback = type === "recovery" || type === "invite" ? "/account/password" : "/dashboard";
+  const fallback = type === "recovery" || type === "invite" ? "/account/password" : "/loads";
   const next = safeNext(q.get("next"), fallback);
 
   if (tokenHash && type && TYPES.includes(type)) {
