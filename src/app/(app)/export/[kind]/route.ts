@@ -52,8 +52,8 @@ async function loads(supabase: Client, orgId: string) {
     .select("id, load_number, status, created_at, equipment, commodity, weight_lbs, customer_ref, po_number, bol_number, pro_number, main_dispatcher_id, rep_user_id, carrier_booked_by_id, truck:trucks!loads_truck_fk(unit_number, plate), dispatchers:load_dispatchers(user_id), customer:companies!loads_customer_id_org_id_fkey(name), carrier:companies!loads_carrier_id_org_id_fkey(name, mc_number)")
     .eq("org_id", orgId).order("load_number", { ascending: false }).range(a, b) as unknown as PromiseLike<{ data: Row[] | null; error: unknown }>);
   const ids = list.map((l) => l.id);
-  const stops = await inChunks<{ load_id: string; seq: number; type: string; city: string; state: string; window_start: string | null }>(ids,
-    (c) => supabase.from("stops").select("load_id, seq, type, city, state, window_start").in("load_id", c).order("seq"));
+  const stops = await inChunks<{ load_id: string; seq: number; type: string; city: string; state: string; window_start: string | null; reference_number: string | null; facility: string | null }>(ids,
+    (c) => supabase.from("stops").select("load_id, seq, type, city, state, window_start, reference_number, facility").in("load_id", c).order("seq"));
   const fin = await inChunks<{ load_id: string; revenue_cents: number; carrier_cost_cents: number; other_cost_cents: number; net_profit_cents: number }>(ids,
     (c) => supabase.from("load_financials").select("load_id, revenue_cents, carrier_cost_cents, other_cost_cents, net_profit_cents").in("load_id", c));
   const finBy = new Map(fin.map((f) => [f.load_id, f]));
@@ -63,7 +63,7 @@ async function loads(supabase: Client, orgId: string) {
   const team = await teamOptions(orgId);
   const who = (id: string | null | undefined) => (id ? team.find((p) => p.id === id)?.name ?? "" : "");
   return toCsv(
-    ["Load #", "Status", "Created", "Customer", "Carrier", "Carrier MC", "Origin", "Pickup date", "Destination", "Delivery date", "Stops", "Equipment", "Commodity", "Weight (lbs)", "Customer ref", "PO #", "BOL #", "PRO #", "Revenue (USD)", "Carrier cost (USD)", "Other costs (USD)", "Net profit (USD)", "Margin %", "Main dispatcher", "Responsible dispatchers", "Sold by", "Truck booked by", "Truck"],
+    ["Load #", "Status", "Created", "Customer", "Carrier", "Carrier MC", "Origin", "Pickup date", "Destination", "Delivery date", "Stops", "Equipment", "Commodity", "Weight (lbs)", "Customer ref", "PO #", "BOL #", "PRO #", "Revenue (USD)", "Carrier cost (USD)", "Other costs (USD)", "Net profit (USD)", "Margin %", "Main dispatcher", "Responsible dispatchers", "Sold by", "Truck booked by", "Truck", "Pickup #", "Delivery #", "Warehouse"],
     list.map((l) => {
       const s = stopsBy.get(l.id) ?? [];
       const pu = s.find((x) => x.type === "pickup");
@@ -75,7 +75,8 @@ async function loads(supabase: Client, orgId: string) {
         l.equipment, l.commodity, l.weight_lbs, l.customer_ref, l.po_number, l.bol_number, l.pro_number,
         money(f?.revenue_cents), money(f?.carrier_cost_cents), money(f?.other_cost_cents), money(f?.net_profit_cents), margin,
         who(l.main_dispatcher_id), (l.dispatchers ?? []).map((d) => who(d.user_id)).filter(Boolean).join("; "), who(l.rep_user_id), who(l.carrier_booked_by_id),
-        l.truck ? (l.truck.unit_number ?? l.truck.plate ?? "") : ""];
+        l.truck ? (l.truck.unit_number ?? l.truck.plate ?? "") : "", pu?.reference_number, del?.reference_number,
+        s.filter((x) => x.type === "warehouse").map((x) => [x.facility, `${x.city}, ${x.state}`].filter(Boolean).join(" ")).join("; ")];
     }));
 }
 

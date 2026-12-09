@@ -6,7 +6,7 @@
 export type ChargeSide = "customer" | "carrier" | "other";
 export type ChargeKind =
   | "linehaul" | "fuel" | "detention" | "lumper" | "layover" | "tonu" | "accessorial"
-  | "expense" | "admin" | "adjustment";
+  | "expense" | "admin" | "adjustment" | "transload" | "storage";
 
 export interface Charge {
   side: ChargeSide;

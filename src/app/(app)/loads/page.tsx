@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { can, requireOrg } from "@/lib/org";
-import { LOAD_SELECT, financialsFor, lane, missingDocsFor, riskOf, firstPickup, lastDelivery, teamOptions, type LoadRow } from "@/lib/queries";
+import { LOAD_SELECT, companiesOfType, financialsFor, lane, missingDocsFor, riskOf, firstPickup, lastDelivery, teamOptions, type LoadRow } from "@/lib/queries";
 import { complianceFor, insuranceAlerts } from "@/lib/compliance";
-import { LOAD_STATUSES, STATUS_LABEL, STATUS_TONE, DOC_LABEL, formatDate, type DocType } from "@/lib/labels";
+import { EQUIPMENT, LOAD_STATUSES, STATUS_LABEL, STATUS_TONE, DOC_LABEL, formatDate, type DocType } from "@/lib/labels";
 import { formatBp, formatCents, marginBp } from "@/lib/money";
-import { Badge, Empty, Input, LinkButton, PageHeader, Select, Table, Button, DownloadLink } from "@/components/ui";
+import { Badge, Empty, Field, Input, LinkButton, PageHeader, Select, Table, Button, DownloadLink } from "@/components/ui";
 
 export const metadata = { title: "Loads" };
 
@@ -19,32 +19,40 @@ const VIEWS: Record<string, { label: string; statuses?: string[] }> = {
 
 const initials = (n: string) => n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
-export default async function LoadsPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string; status?: string; who?: string }> }) {
+type SP = { view?: string; q?: string; status?: string; who?: string; customer?: string; carrier?: string; from?: string; to?: string; pu_from?: string; pu_to?: string; equipment?: string; wh?: string };
+const isUuid = (v?: string) => !!v && /^[0-9a-f-]{36}$/i.test(v);
+const isDate = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+export default async function LoadsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const org = await requireOrg();
   const sp = await searchParams;
   const view = VIEWS[sp.view ?? "all"] ? (sp.view ?? "all") : "all";
   const supabase = await createClient();
-  const who = sp.who === "me" ? org.userId : (sp.who && /^[0-9a-f-]{36}$/i.test(sp.who) ? sp.who : null);
-  let query = supabase.from("loads").select(who ? `${LOAD_SELECT}, mine:load_dispatchers!inner(user_id)` : LOAD_SELECT).order("load_number", { ascending: false }).limit(300);
-  if (who) query = query.eq("mine.user_id", who);
-  const statuses = sp.status ? [sp.status] : VIEWS[view].statuses;
-  if (statuses) query = query.in("status", statuses);
-  const q = (sp.q ?? "").trim();
-  if (q) {
-    const n = Number(q.replace(/^#/, ""));
-    query = Number.isInteger(n) && n > 0
-      ? query.eq("load_number", n)
-      : query.or(`customer_ref.ilike.%${q.replace(/[%,()]/g, "")}%,po_number.ilike.%${q.replace(/[%,()]/g, "")}%,bol_number.ilike.%${q.replace(/[%,()]/g, "")}%,pro_number.ilike.%${q.replace(/[%,()]/g, "")}%`);
+  const who = sp.who === "me" ? org.userId : (isUuid(sp.who) ? sp.who! : null);
+  const statuses = sp.status && (LOAD_STATUSES as readonly string[]).includes(sp.status) ? [sp.status] : VIEWS[view].statuses;
+  const q = (sp.q ?? "").trim().slice(0, 100);
+  const advanced = !!(sp.customer || sp.carrier || sp.from || sp.to || sp.pu_from || sp.pu_to || sp.equipment || sp.wh);
+  // One search function in the database (RLS applies) returns matching load ids, newest first.
+  const { data: idRows, error } = await supabase.rpc("search_loads", {
+    p_q: q || null, p_statuses: statuses ?? null, p_customer: isUuid(sp.customer) ? sp.customer : null, p_carrier: isUuid(sp.carrier) ? sp.carrier : null,
+    p_dispatcher: who, p_origin: sp.from?.trim() || null, p_destination: sp.to?.trim() || null,
+    p_pickup_from: isDate(sp.pu_from) ? sp.pu_from : null, p_pickup_to: isDate(sp.pu_to) ? sp.pu_to : null,
+    p_equipment: sp.equipment || null, p_warehouse: sp.wh === "yes" ? true : sp.wh === "no" ? false : null, p_limit: 300,
+  });
+  const ids = ((idRows ?? []) as unknown as string[]).map((r) => (typeof r === "string" ? r : (r as { search_loads: string }).search_loads));
+  const byId = new Map<string, LoadRow>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await supabase.from("loads").select(LOAD_SELECT).in("id", ids.slice(i, i + 100));
+    for (const l of (data ?? []) as unknown as LoadRow[]) byId.set(l.id, l);
   }
-  const { data, error } = await query;
-  const loads = (data ?? []) as unknown as LoadRow[];
-  const ids = loads.map((l) => l.id);
+  const loads = ids.map((id) => byId.get(id)).filter(Boolean) as LoadRow[];
+  const [customers, carriers] = await Promise.all([companiesOfType("customer"), companiesOfType("carrier")]);
   const carrierIds = [...new Set(loads.map((l) => l.carrier_id).filter(Boolean))] as string[];
   const [fin, missing, team, comp, alerts] = await Promise.all([financialsFor(ids), missingDocsFor(ids), teamOptions(org.orgId), complianceFor(carrierIds), insuranceAlerts()]);
   const name = (id: string | null) => (id ? team.find((p) => p.id === id)?.name ?? "Former member" : null);
   const qs = (patch: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
-    const merged = { view, who: sp.who, status: sp.status, q: q || undefined, ...patch };
+    const merged = { ...sp, view, q: q || undefined, ...patch } as Record<string, string | undefined>;
     for (const [k, v] of Object.entries(merged)) if (v) u.set(k, v);
     return `/loads?${u}`;
   };
@@ -68,8 +76,11 @@ export default async function LoadsPage({ searchParams }: { searchParams: Promis
             <Link key={k} href={qs({ view: k, status: undefined })} className={`rounded-md px-3 py-1.5 text-sm ${k === view && !sp.status ? "bg-slate-900 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}>{v.label}</Link>
           ))}
         </div>
-        <form className="flex gap-2">
-          <input type="hidden" name="view" value={view} />
+      </div>
+      <form className="mb-4 rounded-lg bg-white p-3 ring-1 ring-slate-200">
+        <input type="hidden" name="view" value={view} />
+        <div className="flex flex-wrap gap-2">
+          <Input name="q" defaultValue={q} placeholder="Search: load #, pickup / delivery #, PO, BOL, customer, carrier, MC, city, truck…" className="min-w-64 flex-1" aria-label="Search loads" />
           <Select name="who" defaultValue={sp.who ?? ""} className="w-44" aria-label="Dispatcher">
             <option value="">Everyone&apos;s loads</option>
             <option value="me">My loads</option>
@@ -79,14 +90,28 @@ export default async function LoadsPage({ searchParams }: { searchParams: Promis
             <option value="">Any status</option>
             {LOAD_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </Select>
-          <Input name="q" defaultValue={q} placeholder="Load #, PO, BOL, PRO, ref" className="w-56" />
-          <Button variant="secondary">Filter</Button>
-        </form>
-      </div>
-      {error && <p className="mb-3 text-sm text-red-700">{error.message}</p>}
+          <Button>Search</Button>
+          {(q || advanced || sp.who || sp.status) && <LinkButton variant="secondary" href={`/loads?view=${view}`}>Clear</LinkButton>}
+        </div>
+        <details className="mt-2" open={advanced}>
+          <summary className="cursor-pointer text-sm text-brand-700">More filters</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="Customer"><Select name="customer" defaultValue={sp.customer ?? ""}><option value="">Any customer</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+            <Field label="Carrier"><Select name="carrier" defaultValue={sp.carrier ?? ""}><option value="">Any carrier</option>{carriers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.mc_number ? ` · MC ${c.mc_number}` : ""}</option>)}</Select></Field>
+            <Field label="From (pickup)" hint="State, city or ZIP"><Input name="from" defaultValue={sp.from ?? ""} placeholder="TX or Dallas" /></Field>
+            <Field label="To (delivery)" hint="State, city or ZIP"><Input name="to" defaultValue={sp.to ?? ""} placeholder="GA or Atlanta" /></Field>
+            <Field label="Pickup date from"><Input type="date" name="pu_from" defaultValue={sp.pu_from ?? ""} /></Field>
+            <Field label="Pickup date to"><Input type="date" name="pu_to" defaultValue={sp.pu_to ?? ""} /></Field>
+            <Field label="Equipment"><Select name="equipment" defaultValue={sp.equipment ?? ""}><option value="">Any</option>{EQUIPMENT.map((e) => <option key={e}>{e}</option>)}</Select></Field>
+            <Field label="Warehouse / cross-dock"><Select name="wh" defaultValue={sp.wh ?? ""}><option value="">Any</option><option value="yes">Goes through a warehouse</option><option value="no">Direct (no warehouse)</option></Select></Field>
+          </div>
+        </details>
+      </form>
+      {error && <p className="mb-3 text-sm text-red-700">Search failed: {error.message}</p>}
+      {(q || advanced) && <p className="mb-2 text-sm text-slate-600">{loads.length === 300 ? "300+" : loads.length} load{loads.length === 1 ? "" : "s"} found.</p>}
       <div className="rounded-lg bg-white ring-1 ring-slate-200">
         <Table head={["Load", "Status", "Customer", "Carrier", "Lane", "Pickup", "Delivery", "Main dispatcher", "Team", "Revenue", "Profit", "Margin", "Docs"]}
-          empty={loads.length === 0 && <Empty>No loads here yet. {can.editLoads(org.role) && <Link className="text-brand-600 underline" href="/loads/new">Create your first load</Link>}</Empty>}>
+          empty={loads.length === 0 && <Empty>{q || advanced || who ? "No loads match this search." : "No loads here yet."} {!(q || advanced || who) && can.editLoads(org.role) && <Link className="text-brand-600 underline" href="/loads/new">Create your first load</Link>}</Empty>}>
           {loads.map((l) => {
             const f = fin.get(l.id);
             const miss = (missing.get(l.id) ?? []) as DocType[];

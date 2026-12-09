@@ -2,7 +2,11 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import type { LoadStatus } from "@/lib/labels";
 
-export interface StopRow { id: string; seq: number; type: "pickup" | "delivery"; facility: string | null; address: string | null; city: string; state: string; zip: string | null; window_start: string | null; window_end: string | null; actual_at: string | null }
+export interface StopRow {
+  id: string; seq: number; type: "pickup" | "delivery" | "warehouse"; facility: string | null; address: string | null; city: string; state: string; zip: string | null;
+  window_start: string | null; window_end: string | null; actual_at: string | null;
+  reference_number: string | null; contact_phone: string | null; notes: string | null; warehouse_service: string | null; pallets: number | null; storage_days: number | null;
+}
 export interface LoadRow {
   id: string; load_number: number; status: LoadStatus; customer_id: string | null; carrier_id: string | null; rep_user_id: string | null;
   equipment: string | null; commodity: string | null; weight_lbs: number | null; customer_ref: string | null; po_number: string | null;
@@ -14,7 +18,7 @@ export interface LoadRow {
 }
 export interface FinRow { load_id: string; revenue_cents: number; carrier_cost_cents: number; other_cost_cents: number; gross_profit_cents: number; net_profit_cents: number }
 
-export const LOAD_SELECT = "id, load_number, status, customer_id, carrier_id, rep_user_id, equipment, commodity, weight_lbs, customer_ref, po_number, bol_number, pro_number, notes, created_at, main_dispatcher_id, carrier_booked_by_id, truck_id, dispatchers:load_dispatchers(user_id), customer:companies!loads_customer_id_org_id_fkey(id,name), carrier:companies!loads_carrier_id_org_id_fkey(id,name,mc_number), stops(id,seq,type,facility,address,city,state,zip,window_start,window_end,actual_at)";
+export const LOAD_SELECT = "id, load_number, status, customer_id, carrier_id, rep_user_id, equipment, commodity, weight_lbs, customer_ref, po_number, bol_number, pro_number, notes, created_at, main_dispatcher_id, carrier_booked_by_id, truck_id, dispatchers:load_dispatchers(user_id), customer:companies!loads_customer_id_org_id_fkey(id,name), carrier:companies!loads_carrier_id_org_id_fkey(id,name,mc_number), stops(id,seq,type,facility,address,city,state,zip,window_start,window_end,actual_at,reference_number,contact_phone,notes,warehouse_service,pallets,storage_days)";
 
 export async function financialsFor(ids: string[]): Promise<Map<string, FinRow>> {
   const map = new Map<string, FinRow>();

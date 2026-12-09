@@ -253,3 +253,41 @@ describe("carrier insurance, trucks, load people", () => {
     await as(db, alice, () => q(`insert into carrier_documents(org_id,company_id,type,file_name,storage_path) values ($1,$2,'coi','a.pdf',$3)`, [orgA, carrA, `${orgA}/carriers/${carrA}/a.pdf`]));
   });
 });
+
+describe("load search and warehouse stops", () => {
+  let lw: string;
+  beforeAll(async () => {
+    await as(db, alice, async () => {
+      lw = (await q(`insert into loads(org_id,customer_id,carrier_id,po_number) values ($1,$2,$3,'PO-77') returning id`, [orgA, custA, carrA]))[0].id;
+      await q(`insert into stops(org_id,load_id,seq,type,city,state,reference_number,window_start) values ($1,$2,1,'pickup','Dallas','TX','PU-5521','2026-12-10T15:00:00Z')`, [orgA, lw]);
+      await q(`insert into stops(org_id,load_id,seq,type,city,state,facility,warehouse_service,pallets,storage_days) values ($1,$2,2,'warehouse','Memphis','TN','Acme Cross-Dock','cross_dock',22,3)`, [orgA, lw]);
+      await q(`insert into stops(org_id,load_id,seq,type,city,state,reference_number) values ($1,$2,3,'delivery','Atlanta','GA','DEL-9')`, [orgA, lw]);
+      await q(`insert into load_charges(org_id,load_id,side,kind,amount_cents) values ($1,$2,'other','transload',45000),($1,$2,'customer','storage',30000)`, [orgA, lw]);
+    });
+  });
+  const search = (u: string, args: string, params: unknown[]) => as(db, u, async () => (await q(`select * from search_loads(${args})`, params)).map((r) => r.search_loads));
+
+  it("finds by reference numbers, names, cities and filters", async () => {
+    expect(await search(alice, "p_q => $1", ["PU-5521"])).toEqual([lw]);
+    expect(await search(alice, "p_q => $1", ["del-9"])).toEqual([lw]);
+    expect(await search(alice, "p_q => $1", ["acme cross"])).toEqual([lw]);
+    expect(await search(alice, "p_q => $1", ["654321"])).toContain(lw); // carrier MC
+    expect(await search(alice, "p_origin => 'TX', p_destination => 'atl'", [])).toEqual([lw]);
+    expect(await search(alice, "p_warehouse => true", [])).toEqual([lw]);
+    expect(await search(alice, "p_warehouse => false", [])).not.toContain(lw);
+    expect(await search(alice, "p_pickup_from => '2026-12-10', p_pickup_to => '2026-12-10'", [])).toEqual([lw]);
+    expect(await search(alice, "p_pickup_from => '2026-12-11'", [])).toEqual([]);
+    expect(await search(alice, "p_q => $1", ["%"])).toEqual([]);
+  });
+
+  it("another tenant finds nothing", async () => {
+    expect(await search(bob, "p_q => $1", ["PU-5521"])).toEqual([]);
+    expect(await search(bob, "", [])).not.toContain(lw);
+  });
+
+  it("warehouse fields only on warehouse stops; other-side kinds limited", async () => {
+    await expect(as(db, alice, () => q(`insert into stops(org_id,load_id,seq,type,city,state,warehouse_service) values ($1,$2,9,'pickup','X','TX','storage')`, [orgA, lw]))).rejects.toThrow(/check constraint/);
+    await expect(as(db, alice, () => q(`insert into load_charges(org_id,load_id,side,kind,amount_cents) values ($1,$2,'other','fuel',100)`, [orgA, lw]))).rejects.toThrow(/check constraint/);
+    await expect(as(db, alice, () => q(`insert into load_charges(org_id,load_id,side,kind,amount_cents) values ($1,$2,'customer','expense',100)`, [orgA, lw]))).rejects.toThrow(/check constraint/);
+  });
+});
