@@ -15,7 +15,7 @@ const SIGNUP = "/login?mode=signup";
 
 function Cta({ className = "", children = "Start free trial" }: { className?: string; children?: React.ReactNode }) {
   return (
-    <Link href={SIGNUP} className={`inline-flex items-center justify-center rounded-lg bg-brand-600 px-6 py-3.5 text-base font-semibold text-white shadow-sm hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${className}`}>
+    <Link href={SIGNUP} className={`inline-flex items-center justify-center rounded-lg bg-brand-600 px-6 py-3.5 text-base font-semibold text-white shadow-sm transition hover:bg-brand-700 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${className}`}>
       {children}
     </Link>
   );
@@ -167,14 +167,15 @@ export default async function Home() {
                 const p = PLANS[k];
                 const hot = k === "team";
                 return (
-                  <div key={k} className={`flex flex-col rounded-2xl bg-white p-7 ${hot ? "ring-2 ring-brand-600" : "ring-1 ring-slate-200"}`}>
+                  <div key={k} className={`flex flex-col rounded-2xl transition hover:shadow-md bg-white p-7 ${hot ? "ring-2 ring-brand-600" : "ring-1 ring-slate-200"}`}>
                     <div className="flex items-center justify-between">
                       <h3 className="text-lg font-semibold">{p.label}</h3>
                       {hot && <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">Most popular</span>}
                     </div>
                     <p className="mt-4"><span className="text-4xl font-bold">${p.priceUsd}</span><span className="text-slate-500">/month</span></p>
                     <p className="mt-2 text-slate-600">Up to {p.seats} users</p>
-                    <Cta className={`mt-6 w-full ${hot ? "" : "!bg-white !text-brand-700 ring-1 ring-slate-300 hover:!bg-slate-50"}`}>Start free trial</Cta>
+                    <Link href={`${SIGNUP}&plan=${k}`} className={`mt-6 inline-flex w-full items-center justify-center rounded-lg px-6 py-3.5 text-base font-semibold transition active:scale-[0.98] ${hot ? "bg-brand-600 text-white hover:bg-brand-700" : "bg-white text-brand-700 ring-1 ring-slate-300 hover:bg-slate-50"}`}>Choose {p.label}</Link>
+                    <p className="mt-2 text-center text-xs text-slate-500">14 days free, then ${p.priceUsd}/mo</p>
                   </div>
                 );
               })}

@@ -10,7 +10,7 @@ export function Button({ variant = "primary", className, ...p }: ComponentProps<
     danger: "bg-white text-red-700 ring-1 ring-red-300 hover:bg-red-50",
     ghost: "text-slate-600 hover:bg-slate-100",
   }[variant];
-  return <button {...p} className={cx("inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600", v, className)} />;
+  return <button {...p} className={cx("inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition active:scale-[0.98] disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600", v, className)} />;
 }
 
 export function LinkButton({ variant = "primary", className, ...p }: ComponentProps<typeof Link> & { variant?: "primary" | "secondary" }) {

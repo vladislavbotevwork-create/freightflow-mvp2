@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
 import type { ActionState } from "@/lib/action";
 import { safeNext } from "@/lib/safe-next";
+import { parsePlan } from "@/lib/billing/plan";
 
 const creds = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(8, "Use at least 8 characters") });
 
@@ -24,9 +25,11 @@ export async function signUp(_: ActionState, form: FormData): Promise<ActionStat
   });
   if (!p.success) return { error: p.error.issues[0].message };
   const supabase = await createClient();
+  const plan = parsePlan(form.get("plan"));
   const { data, error } = await supabase.auth.signUp({
     email: p.data.email, password: p.data.password,
-    options: { data: { full_name: p.data.full_name }, emailRedirectTo: `${env.APP_URL}/auth/callback` },
+    // The plan picked on the pricing page rides along until the workspace exists, then opens checkout.
+    options: { data: { full_name: p.data.full_name, ...(plan ? { plan } : {}) }, emailRedirectTo: `${env.APP_URL}/auth/callback` },
   });
   if (error) return { error: error.message };
   if (!data.session) return { ok: true, message: "Check your email to confirm your account, then sign in." };

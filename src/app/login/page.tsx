@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import { AuthForm } from "./form";
+import { parsePlan } from "@/lib/billing/plan";
 
 export const metadata = { title: "Sign in" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; mode?: string; error?: string }> }) {
-  const { next, mode, error } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; mode?: string; error?: string; plan?: string }> }) {
+  const { next, mode, error, plan } = await searchParams;
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
       <section className="hidden flex-col justify-between bg-brand-900 p-12 text-white lg:flex">
@@ -32,7 +33,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               That link is invalid or has expired. Sign in, or request a new link.
             </p>
           )}
-          <AuthForm next={next} initialMode={mode === "signup" ? "up" : "in"} />
+          <AuthForm next={next} initialMode={mode === "signup" ? "up" : "in"} initialPlan={parsePlan(plan)} />
         </div>
       </section>
     </main>
