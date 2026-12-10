@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { MailCheck } from "lucide-react";
 import { useActionState, useEffect, useState } from "react";
 import { signIn, signUp } from "./actions";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
@@ -14,6 +15,16 @@ export function AuthForm({ next, initialMode = "in", initialPlan }: { next?: str
   const state = mode === "in" ? inState : upState;
   // A finished sign-up is the conversion Meta optimizes for.
   useEffect(() => { if (upState?.ok) track("CompleteRegistration"); }, [upState]);
+  if (mode === "up" && upState?.ok) {
+    return (
+      <div className="rounded-xl bg-brand-50 p-6 text-center ring-1 ring-brand-100">
+        <MailCheck className="mx-auto size-10 text-brand-600" aria-hidden />
+        <h3 className="mt-3 text-lg font-semibold text-slate-900">Check your inbox</h3>
+        <p className="mt-1 text-sm text-slate-600">We sent you a link to confirm your email. Click it and you&apos;ll land right in your new workspace.</p>
+        <p className="mt-4 text-xs text-slate-500">Nothing there after a minute? Check spam or promotions.</p>
+      </div>
+    );
+  }
   return (
     <form action={mode === "in" ? inAction : upAction} className="space-y-4">
       <input type="hidden" name="next" value={next ?? ""} />
@@ -31,7 +42,7 @@ export function AuthForm({ next, initialMode = "in", initialPlan }: { next?: str
               </button>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-slate-500">14 days free. No card needed to start.</p>
+          <p className="mt-1.5 text-xs text-slate-500">You can switch plans anytime.</p>
         </fieldset>
       )}
       {mode === "up" && <Field label="Your name"><Input name="full_name" autoComplete="name" required /></Field>}
@@ -43,9 +54,8 @@ export function AuthForm({ next, initialMode = "in", initialPlan }: { next?: str
         <p className="-mt-2 text-right text-sm"><Link href="/login/reset" className="text-brand-600 hover:underline">Forgot password?</Link></p>
       )}
       <ErrorNote message={state?.error} />
-      {state?.message && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{state.message}</p>}
-      <Button className="w-full py-2.5" disabled={inPending || upPending} aria-busy={inPending || upPending}>
-        {(inPending || upPending) && <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden />}
+      {state?.message && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{state.message}</p>}
+      <Button className="w-full py-2.5 text-[15px]" disabled={inPending || upPending} aria-busy={inPending || upPending}>
         {mode === "in" ? (inPending ? "Signing in…" : "Sign in") : upPending ? "Creating your account…" : `Start free trial · ${PLANS[plan].label}`}
       </Button>
       <p className="text-center text-sm text-slate-600">

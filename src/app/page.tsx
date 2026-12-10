@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { Logo } from "@/components/logo";
 import { BRAND } from "@/lib/brand";
 import { COMPANY } from "@/lib/company";
 import { PLANS, type PaidPlan } from "@/lib/billing/plan";
@@ -84,7 +85,7 @@ export default async function Home() {
     <div className="bg-white text-slate-900">
       <header className="sticky top-0 z-10 border-b border-slate-100 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3">
-          <Link href="/" className="text-lg font-bold tracking-tight text-brand-900">{BRAND.name}</Link>
+          <Link href="/" aria-label={`${BRAND.name} home`}><Logo /></Link>
           <nav className="flex items-center gap-2 sm:gap-4">
             <a href="#pricing" className="hidden text-sm font-medium text-slate-600 hover:text-slate-900 sm:block">Pricing</a>
             <Link href="/login" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Sign in</Link>
