@@ -73,11 +73,11 @@ export default async function LoadsPage({ searchParams }: { searchParams: Promis
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1">
           {Object.entries(VIEWS).map(([k, v]) => (
-            <Link key={k} href={qs({ view: k, status: undefined })} className={`rounded-md px-3 py-1.5 text-sm ${k === view && !sp.status ? "bg-slate-900 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}>{v.label}</Link>
+            <Link key={k} href={qs({ view: k, status: undefined })} className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${k === view && !sp.status ? "bg-brand-600 text-white shadow-sm" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}>{v.label}</Link>
           ))}
         </div>
       </div>
-      <form className="mb-4 rounded-lg bg-white p-3 ring-1 ring-slate-200">
+      <form className="mb-4 rounded-xl bg-white p-3 shadow-card ring-1 ring-slate-200/80">
         <input type="hidden" name="view" value={view} />
         <div className="flex flex-wrap gap-2">
           <Input name="q" defaultValue={q} placeholder="Search: load #, pickup / delivery #, PO, BOL, customer, carrier, MC, city, truck…" className="min-w-64 flex-1" aria-label="Search loads" />
@@ -109,7 +109,7 @@ export default async function LoadsPage({ searchParams }: { searchParams: Promis
       </form>
       {error && <p className="mb-3 text-sm text-red-700">Search failed: {error.message}</p>}
       {(q || advanced) && <p className="mb-2 text-sm text-slate-600">{loads.length === 300 ? "300+" : loads.length} load{loads.length === 1 ? "" : "s"} found.</p>}
-      <div className="rounded-lg bg-white ring-1 ring-slate-200">
+      <div className="overflow-hidden rounded-xl bg-white shadow-card ring-1 ring-slate-200/80">
         <Table head={["Load", "Status", "Customer", "Carrier", "Lane", "Pickup", "Delivery", "Main dispatcher", "Team", "Revenue", "Profit", "Margin", "Docs"]}
           empty={loads.length === 0 && <Empty>{q || advanced || who ? "No loads match this search." : "No loads here yet."} {!(q || advanced || who) && can.editLoads(org.role) && <Link className="text-brand-600 underline" href="/loads/new">Create your first load</Link>}</Empty>}>
           {loads.map((l) => {

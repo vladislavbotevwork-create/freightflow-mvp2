@@ -6,6 +6,7 @@ import { PLANS, seatLimit, type PaidPlan } from "@/lib/billing/plan";
 import { stripeConfigured } from "@/lib/billing/stripe";
 import { Badge, Button, Card, ErrorNote, PageHeader, Select } from "@/components/ui";
 import { cancelInvite, changeRole, removeMember, saveDefaultDocRequirements } from "./actions";
+import { Lock } from "lucide-react";
 import { openBillingPortal, startCheckout } from "./billing-actions";
 import { InviteForm, OrgForm, type OrgData } from "./forms";
 
@@ -15,6 +16,8 @@ const ROLE_HELP: Record<string, string> = {
   owner: "Everything, including billing", admin: "Everything except removing the owner",
   dispatcher: "Loads, stops, carriers, documents", billing: "Invoices, payments, carrier bills", viewer: "Read-only",
 };
+
+const STATUS_TEXT: Record<string, string> = { trialing: "Trial", active: "Active", past_due: "Payment due", canceled: "Canceled", unpaid: "Unpaid", incomplete: "Incomplete" };
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ error?: string; billing?: string }> }) {
   const org = await requireOrg();
@@ -37,7 +40,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <PageHeader title="Settings" subtitle={org.orgName} />
       <div className="mb-4 space-y-2">
         <ErrorNote message={sp.error} />
-        {sp.billing === "success" && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Thanks! Your subscription is being activated; this page updates within a minute.</p>}
+        {sp.billing === "success" && <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ring-1 ring-emerald-200 ring-inset"><strong>You&apos;re all set.</strong> Your plan is being activated and shows here within a minute.</p>}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Company">{o && <OrgForm org={o as OrgData} editable={admin} />}</Card>
@@ -92,30 +95,51 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </Card>
         </div>
 
-        <Card title="Plan & billing" className="lg:col-span-2">
-          <p className="mb-4 text-sm text-slate-600">
-            Current plan: <strong>{o?.plan === "trial" ? "Free trial" : PLANS[o?.plan as PaidPlan]?.label ?? o?.plan}</strong> · status <Badge tone={o?.subscription_status === "active" ? "green" : o?.subscription_status === "past_due" ? "amber" : "slate"}>{o?.subscription_status}</Badge>
-            {o?.plan === "trial" && <> · trial ends {formatDate(o?.trial_ends_at)}</>}
-          </p>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {(Object.keys(PLANS) as PaidPlan[]).map((p) => (
-              <div key={p} className={`rounded-lg p-4 ring-1 ${o?.plan === p ? "ring-brand-600" : "ring-slate-200"}`}>
-                <div className="font-semibold">{PLANS[p].label}</div>
-                <div className="num text-2xl font-semibold">${PLANS[p].priceUsd}<span className="text-sm font-normal text-slate-500">/mo</span></div>
-                <div className="mb-3 text-sm text-slate-500">Up to {PLANS[p].seats} users · unlimited loads</div>
-                {admin && billingReady && o?.plan !== p && !(o?.subscription_status === "active" && o?.plan !== "trial") && (
-                  <form action={startCheckout}><input type="hidden" name="plan" value={p} /><Button className="w-full">Choose {PLANS[p].label}</Button></form>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 text-sm">
-            {!billingReady && <p className="text-slate-500">Online billing isn&apos;t connected yet.</p>}
-            {admin && billingReady && o?.plan !== "trial" && (
-              <form action={openBillingPortal}><Button variant="secondary">Change plan, card or cancel</Button></form>
-            )}
-          </div>
-        </Card>
+        <div id="plan" className="scroll-mt-6 lg:col-span-2">
+          <Card title="Plan & billing">
+            {(() => {
+              const subscribed = o?.plan !== "trial" && o?.subscription_status !== "canceled";
+              const canPick = admin && billingReady && !subscribed;
+              return (
+                <>
+                  <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+                    <span>Current plan: <strong className="text-slate-900">{o?.plan === "trial" ? "Free trial" : PLANS[o?.plan as PaidPlan]?.label ?? o?.plan}</strong></span>
+                    <Badge tone={o?.subscription_status === "active" ? "green" : o?.subscription_status === "past_due" ? "amber" : o?.subscription_status === "trialing" ? "blue" : "slate"}>{STATUS_TEXT[o?.subscription_status ?? ""] ?? o?.subscription_status}</Badge>
+                    {o?.subscription_status === "trialing" && <span>Trial ends {formatDate(o?.trial_ends_at)}</span>}
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    {(Object.keys(PLANS) as PaidPlan[]).map((p) => {
+                      const current = o?.plan === p;
+                      const hot = p === "team";
+                      return (
+                        <div key={p} className={`relative flex flex-col rounded-xl p-5 transition ${current ? "bg-brand-50/60 ring-2 ring-brand-600" : hot ? "ring-2 ring-brand-200" : "ring-1 ring-slate-200"}`}>
+                          {current ? <span className="absolute -top-2.5 left-4 rounded-full bg-brand-600 px-2 py-0.5 text-[11px] font-semibold text-white">Your plan</span>
+                            : hot && <span className="absolute -top-2.5 left-4 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-700">Most popular</span>}
+                          <div className="font-semibold text-slate-900">{PLANS[p].label}</div>
+                          <div className="num mt-1 text-3xl font-bold tracking-tight">${PLANS[p].priceUsd}<span className="text-sm font-normal text-slate-500">/mo</span></div>
+                          <div className="mb-4 mt-1 text-sm text-slate-500">Up to {PLANS[p].seats} users · unlimited loads</div>
+                          {canPick && (
+                            <form action={startCheckout} className="mt-auto"><input type="hidden" name="plan" value={p} />
+                              <Button variant={hot ? "primary" : "secondary"} className="w-full">Choose {PLANS[p].label}</Button>
+                            </form>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-5 flex flex-wrap items-center gap-3 text-sm text-slate-500">
+                    {!billingReady && <p>Online billing isn&apos;t connected yet.</p>}
+                    {canPick && o?.plan === "trial" && <p>Your free days carry over. You&apos;re charged only when the trial ends, and you can cancel anytime.</p>}
+                    {admin && billingReady && subscribed && (
+                      <form action={openBillingPortal}><Button variant="secondary">Change plan, card or cancel</Button></form>
+                    )}
+                    <span className="inline-flex items-center gap-1.5 text-xs"><Lock className="size-3.5" aria-hidden /> Payments are handled by Stripe. We never see your card number.</span>
+                  </div>
+                </>
+              );
+            })()}
+          </Card>
+        </div>
       </div>
     </>
   );
