@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { parsePlan } from "@/lib/billing/plan";
 import { friendlyError, type ActionState } from "@/lib/action";
 
 export async function createOrganization(_: ActionState, form: FormData): Promise<ActionState> {
@@ -13,5 +14,8 @@ export async function createOrganization(_: ActionState, form: FormData): Promis
   const supabase = await createClient();
   const { error } = await supabase.rpc("create_organization", { p_name: p.data.name, p_mc: p.data.mc || null });
   if (error) return { error: friendlyError(error) };
-  redirect("/dashboard?welcome=1");
+  // Picked a plan on the pricing page → straight to checkout (it falls back to the trial if billing is off).
+  const { data: u } = await supabase.auth.getUser();
+  const plan = parsePlan(u.user?.user_metadata?.plan);
+  redirect(plan ? `/checkout?plan=${plan}` : "/dashboard?welcome=1");
 }

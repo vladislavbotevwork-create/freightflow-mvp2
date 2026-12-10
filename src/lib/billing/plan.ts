@@ -7,6 +7,10 @@ export const PLANS: Record<PaidPlan, { label: string; priceUsd: number; seats: n
   business: { label: "Business", priceUsd: 399, seats: 15 },
 };
 
+export function parsePlan(v: unknown): PaidPlan | null {
+  return v === "starter" || v === "team" || v === "business" ? v : null;
+}
+
 /** Must match plan_seat_limit() in SQL. Trial gets Team seats. */
 export function seatLimit(plan: string): number {
   return plan in PLANS ? PLANS[plan as PaidPlan].seats : 6;
