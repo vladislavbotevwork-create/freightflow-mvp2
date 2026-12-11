@@ -28,3 +28,20 @@ export function hasAccess(status: string, trialEndsAt: string, now = Date.now())
   if (status === "trialing") return Date.parse(trialEndsAt) > now;
   return false;
 }
+
+/** Stripe statuses where the card on file no longer counts: the workspace must go through Checkout again. */
+const DEAD = ["canceled", "incomplete", "incomplete_expired", "unpaid"];
+
+/**
+ * New workspaces must put a card on file (Stripe Checkout, $0 today) before they can use the app.
+ * Only enforced once Stripe is configured, so the app never locks everyone out while billing is off.
+ */
+export function needsCard(o: { stripeSubscriptionId: string | null; subscriptionStatus: string }, billingOn: boolean): boolean {
+  if (!billingOn) return false;
+  return !o.stripeSubscriptionId || DEAD.includes(o.subscriptionStatus);
+}
+
+/** Whole trial days left, rounded up so a brand-new workspace gets its full 14 days in Stripe. */
+export function trialDaysLeft(trialEndsAt: string, now = Date.now()): number {
+  return Math.max(0, Math.ceil((Date.parse(trialEndsAt) - now) / 86_400_000));
+}

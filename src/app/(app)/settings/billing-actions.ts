@@ -1,11 +1,11 @@
 "use server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { can, requireOrg } from "@/lib/org";
+import { can, requireOrgAllowNoCard as requireOrg } from "@/lib/org";
 import { env } from "@/lib/env";
 import { stripe } from "@/lib/billing/stripe";
 import { checkoutUrl } from "@/lib/billing/checkout";
-import { parsePlan } from "@/lib/billing/plan";
+import { needsCard, parsePlan } from "@/lib/billing/plan";
 
 /** Stripe Checkout for a plan. Plan + status are written only by the webhook, never from here. */
 export async function startCheckout(form: FormData) {
@@ -13,6 +13,8 @@ export async function startCheckout(form: FormData) {
   if (!can.admin(org.role)) redirect("/settings?error=" + encodeURIComponent("Only owners and admins can manage billing."));
   const plan = parsePlan(form.get("plan"));
   if (!plan) redirect("/settings");
+  // Already has a live subscription (trial with card included): plan changes go through the portal.
+  if (!needsCard(org, true)) return openBillingPortal();
   const url = await checkoutUrl(org, plan, "/settings?billing=cancelled");
   if (!url) redirect("/settings?error=" + encodeURIComponent("Billing isn't set up yet."));
   redirect(url);

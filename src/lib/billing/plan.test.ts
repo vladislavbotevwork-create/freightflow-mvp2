@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasAccess, planForPrice, seatLimit } from "./plan";
+import { hasAccess, needsCard, planForPrice, seatLimit, trialDaysLeft } from "./plan";
 
 describe("billing plan logic", () => {
   it("seat limits match the SQL plan_seat_limit()", () => {
@@ -19,5 +19,19 @@ describe("billing plan logic", () => {
     expect(hasAccess("trialing", "2026-12-20T00:00:00Z", now)).toBe(true);
     expect(hasAccess("trialing", "2026-12-01T00:00:00Z", now)).toBe(false);
     expect(hasAccess("canceled", "2026-12-20T00:00:00Z", now)).toBe(false);
+  });
+  it("card gate: off while billing is off, on until a live subscription exists", () => {
+    expect(needsCard({ stripeSubscriptionId: null, subscriptionStatus: "trialing" }, false)).toBe(false);
+    expect(needsCard({ stripeSubscriptionId: null, subscriptionStatus: "trialing" }, true)).toBe(true);
+    expect(needsCard({ stripeSubscriptionId: "sub_1", subscriptionStatus: "trialing" }, true)).toBe(false);
+    expect(needsCard({ stripeSubscriptionId: "sub_1", subscriptionStatus: "past_due" }, true)).toBe(false);
+    expect(needsCard({ stripeSubscriptionId: "sub_1", subscriptionStatus: "canceled" }, true)).toBe(true);
+    expect(needsCard({ stripeSubscriptionId: "sub_1", subscriptionStatus: "incomplete" }, true)).toBe(true);
+  });
+  it("trial days round up and never go negative", () => {
+    const now = Date.parse("2026-12-08T00:00:00Z");
+    expect(trialDaysLeft("2026-12-21T23:59:00Z", now)).toBe(14);
+    expect(trialDaysLeft("2026-12-08T01:00:00Z", now)).toBe(1);
+    expect(trialDaysLeft("2026-12-01T00:00:00Z", now)).toBe(0);
   });
 });
