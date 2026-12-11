@@ -3,15 +3,14 @@ import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
 import { BRAND } from "@/lib/brand";
 import type { OrgContext } from "@/lib/org";
-import type { PaidPlan } from "./plan";
+import { trialDaysLeft, type PaidPlan } from "./plan";
 import { priceIds, stripe } from "./stripe";
-
-const DAY = 86_400_000;
 
 /**
  * Stripe Checkout URL for a plan, or null when billing isn't configured.
  * Days left on the free trial carry over, so adding a card early never shortens the trial.
- * Plan + status are written only by the webhook, never from here.
+ * The card is always collected (Stripe runs a $0 check on it), even when nothing is charged today.
+ * Plan + status are written by the webhook and the /checkout/done return page, never from here.
  */
 /** Stripe's hosted page in Ladex colors, logo and font, with a plain-English note under the button. */
 function checkoutLook(trialDays: number) {
@@ -41,19 +40,25 @@ export async function checkoutUrl(org: OrgContext, plan: PaidPlan, cancelPath = 
   if (!price || !env.STRIPE_SECRET_KEY) return null;
   const supabase = await createClient();
   const { data: o } = await supabase.from("organizations").select("stripe_customer_id").eq("id", org.orgId).single();
-  const trialDays = org.plan === "trial" ? Math.floor((Date.parse(org.trialEndsAt) - Date.now()) / DAY) : 0;
+  // Only a workspace still on the free trial gets trial days. Once a plan was set (even a trial
+  // subscription that was later canceled), there is no second trial.
+  const trialDays = org.plan === "trial" ? trialDaysLeft(org.trialEndsAt) : 0;
   const session = await stripe().checkout.sessions.create({
     mode: "subscription",
     line_items: [{ price, quantity: 1 }],
     client_reference_id: org.orgId,
     customer: o?.stripe_customer_id ?? undefined,
     customer_email: o?.stripe_customer_id ? undefined : org.email,
-    subscription_data: { metadata: { org_id: org.orgId }, ...(trialDays >= 1 ? { trial_period_days: trialDays } : {}) },
+    payment_method_collection: "always",
+    subscription_data: {
+      metadata: { org_id: org.orgId },
+      ...(trialDays >= 1 ? { trial_period_days: trialDays, trial_settings: { end_behavior: { missing_payment_method: "cancel" as const } } } : {}),
+    },
     metadata: { org_id: org.orgId },
     allow_promotion_codes: true,
     billing_address_collection: "auto",
     ...checkoutLook(trialDays),
-    success_url: `${env.APP_URL}/settings?billing=success`,
+    success_url: `${env.APP_URL}/checkout/done?session_id={CHECKOUT_SESSION_ID}${cancelPath.startsWith("/settings") ? "&to=settings" : ""}`,
     cancel_url: `${env.APP_URL}${cancelPath}`,
   });
   return session.url;

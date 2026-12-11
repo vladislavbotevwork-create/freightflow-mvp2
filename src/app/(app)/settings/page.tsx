@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { can, requireOrg } from "@/lib/org";
 import { teamMembers } from "@/lib/queries";
 import { DOC_LABEL, DOC_TYPES, formatDate } from "@/lib/labels";
-import { PLANS, seatLimit, type PaidPlan } from "@/lib/billing/plan";
+import { PLANS, needsCard, seatLimit, type PaidPlan } from "@/lib/billing/plan";
 import { stripeConfigured } from "@/lib/billing/stripe";
 import { Badge, Button, Card, ErrorNote, PageHeader, Select } from "@/components/ui";
 import { cancelInvite, changeRole, removeMember, saveDefaultDocRequirements } from "./actions";
@@ -98,7 +98,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <div id="plan" className="scroll-mt-6 lg:col-span-2">
           <Card title="Plan & billing">
             {(() => {
-              const subscribed = o?.plan !== "trial" && o?.subscription_status !== "canceled";
+              // A trial started with a card is already a Stripe subscription: changes go through the portal,
+              // never a second checkout (that would create a second subscription).
+              const subscribed = !needsCard(org, true) || (o?.plan !== "trial" && o?.subscription_status !== "canceled");
               const canPick = admin && billingReady && !subscribed;
               return (
                 <>

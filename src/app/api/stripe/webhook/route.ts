@@ -2,8 +2,8 @@ import type Stripe from "stripe";
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { createServiceClient } from "@/lib/supabase/server";
-import { planForPrice } from "@/lib/billing/plan";
-import { priceIds, stripe } from "@/lib/billing/stripe";
+import { stripe } from "@/lib/billing/stripe";
+import { syncSubscription } from "@/lib/billing/sync";
 
 export const runtime = "nodejs";
 
@@ -35,15 +35,7 @@ export async function POST(req: Request) {
       const sub = event.data.object;
       const orgId = sub.metadata?.org_id;
       if (!orgId) return NextResponse.json({ received: true, ignored: "no org_id metadata" });
-      const plan = planForPrice(sub.items.data[0]?.price?.id, priceIds());
-      const status = event.type === "customer.subscription.deleted" ? "canceled" : sub.status;
-      const { error } = await db.from("organizations").update({
-        subscription_status: status,
-        stripe_subscription_id: sub.id,
-        stripe_customer_id: typeof sub.customer === "string" ? sub.customer : sub.customer.id,
-        ...(plan && status !== "canceled" ? { plan } : {}),
-      }).eq("id", orgId);
-      if (error) throw error;
+      await syncSubscription(sub, orgId, event.type === "customer.subscription.deleted");
     }
   } catch (e) {
     console.error("stripe webhook failed", event.type, e);
